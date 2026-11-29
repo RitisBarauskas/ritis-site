@@ -23,12 +23,18 @@ variable "budget_amount" {
 variable "api_image" {
   description = "The API image to run, from this project's registry, by digest."
   type        = string
+
+  validation {
+    # A tag can be moved to another image; a digest names exactly what was built and tested.
+    condition     = can(regex("^[a-z0-9.-]+-docker\\.pkg\\.dev/[^@]+@sha256:[0-9a-f]{64}$", var.api_image))
+    error_message = "api_image must be an Artifact Registry image by digest: REGISTRY/api@sha256:<64 hex>."
+  }
 }
 
 variable "site_url" {
   description = "Where the site is served; the API is reached on the same origin through Hosting."
   type        = string
-  default     = "https://ritis-dev.web.app"
+  default     = "https://ritis.dev"
 }
 
 variable "flitt_merchant_id" {
@@ -40,4 +46,20 @@ variable "flitt_merchant_id" {
 variable "telegram_chat_id" {
   description = "The owner's chat with the site's bot, where notices go."
   type        = number
+}
+
+variable "alert_email" {
+  description = "Where alerts on errors and failed sweeps go; kept in terraform.tfvars, not in git."
+  type        = string
+  sensitive   = true
+}
+
+variable "secret_versions" {
+  description = "The version of each secret the API runs with; raised after adding a version."
+  type = object({
+    flitt_secret_key   = optional(number, 1)
+    telegram_bot_token = optional(number, 1)
+    sweep_token        = optional(number, 1)
+  })
+  default = {}
 }

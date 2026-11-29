@@ -160,6 +160,21 @@ jobs:
       - name: API image builds
         run: docker build -f api/Dockerfile -t ritis-api:ci .
 
+      # Builds is not starts: the image must find its catalog and answer, as Cloud Run's
+      # startup probe will ask it to.
+      - name: API image starts and answers
+        run: |
+          docker run -d --name api -p 127.0.0.1:8080:8080 \
+            -e RITIS_FLITT_MERCHANT_ID=1549901 -e RITIS_FLITT_SECRET_KEY=test \
+            -e RITIS_API_BASE_URL=https://ritis.dev -e RITIS_SITE_URL=https://ritis.dev \
+            ritis-api:ci
+          for _ in $(seq 30); do
+            if curl -fs http://127.0.0.1:8080/api/health; then exit 0; fi
+            sleep 1
+          done
+          docker logs api
+          exit 1
+
   # The one check main requires. A new job only needs adding to `needs`: any failed, cancelled
   # or skipped job turns this red.
   ci-ok:

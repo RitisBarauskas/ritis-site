@@ -2,9 +2,12 @@ locals {
   services = [
     "artifactregistry.googleapis.com",
     "billingbudgets.googleapis.com",
+    "cloudresourcemanager.googleapis.com",
     "cloudscheduler.googleapis.com",
     "firestore.googleapis.com",
     "iam.googleapis.com",
+    "logging.googleapis.com",
+    "monitoring.googleapis.com",
     "run.googleapis.com",
     "secretmanager.googleapis.com",
   ]
@@ -56,8 +59,21 @@ resource "google_firestore_database" "default" {
   type                    = "FIRESTORE_NATIVE"
   delete_protection_state = "DELETE_PROTECTION_ENABLED"
   deletion_policy         = "ABANDON"
+  # Any moment of the last 7 days can be read back: a bad deploy that rewrote bookings is
+  # undone from it. The privacy policy names this week (and the backups below) as how long
+  # deleted forms may still exist.
+  point_in_time_recovery_enablement = "POINT_IN_TIME_RECOVERY_ENABLED"
 
   depends_on = [google_project_service.this]
+}
+
+# A daily copy, kept 7 days: survives what point-in-time recovery does not, the database
+# itself going wrong.
+resource "google_firestore_backup_schedule" "daily" {
+  database  = google_firestore_database.default.name
+  retention = "604800s"
+
+  daily_recurrence {}
 }
 
 # Unpaid bookings and their idempotency keys carry expire_at (api/README.md, «Storage»);
@@ -90,8 +106,11 @@ resource "google_secret_manager_secret" "this" {
   depends_on = [google_project_service.this]
 }
 
+# Cloud Scheduler has to present the token, so its value is read into the state; the other
+# secrets are only named, by version, and their values never leave Secret Manager.
 data "google_secret_manager_secret_version" "sweep_token" {
-  secret = google_secret_manager_secret.this["sweep_token"].id
+  secret  = google_secret_manager_secret.this["sweep_token"].id
+  version = tostring(var.secret_versions.sweep_token)
 }
 
 # --- the API --------------------------------------------------------------------------------
@@ -126,6 +145,9 @@ resource "google_cloud_run_v2_service" "api" {
     scaling {
       max_instance_count = 3
     }
+    # Requests one instance serves at once; with the instances above, what a flood can hold
+    # open. The API's own limit on new orders is per instance as well (api/README.md).
+    max_instance_request_concurrency = 20
 
     containers {
       image = var.api_image
@@ -162,15 +184,21 @@ resource "google_cloud_run_v2_service" "api" {
         name  = "GOOGLE_CLOUD_PROJECT"
         value = var.project_id
       }
+      env {
+        name  = "RITIS_LOG_FORMAT"
+        value = "json"
+      }
 
       dynamic "env" {
         for_each = local.secrets
         content {
           name = "RITIS_${upper(env.key)}"
           value_source {
+            # A version by number: a new one reaches the API only with a new revision, which
+            # changing this number makes (infra/README.md, «Rotating a secret»).
             secret_key_ref {
               secret  = google_secret_manager_secret.this[env.key].secret_id
-              version = "latest"
+              version = tostring(var.secret_versions[env.key])
             }
           }
         }
@@ -201,7 +229,8 @@ resource "google_cloud_run_v2_service_iam_member" "public" {
 
 # --- the notice sweep -----------------------------------------------------------------------
 
-# Delivers owner notices a down messenger left behind (api/README.md).
+# Delivers owner notices a down messenger left behind (api/README.md). It calls Cloud Run
+# directly: the sweep has no reason to pass through the site's CDN and its rewrite rules.
 resource "google_cloud_scheduler_job" "sweep" {
   name      = "ritis-notice-sweep"
   region    = var.region
@@ -210,7 +239,7 @@ resource "google_cloud_scheduler_job" "sweep" {
 
   http_target {
     http_method = "POST"
-    uri         = "${var.site_url}/api/internal/notices"
+    uri         = "${google_cloud_run_v2_service.api.uri}/api/internal/notices"
     headers = {
       Authorization = "Bearer ${data.google_secret_manager_secret_version.sweep_token.secret_data}"
     }
@@ -221,6 +250,74 @@ resource "google_cloud_scheduler_job" "sweep" {
   }
 
   depends_on = [google_project_service.this]
+}
+
+# --- alerts ---------------------------------------------------------------------------------
+
+resource "google_monitoring_notification_channel" "owner" {
+  display_name = "ritis-dev owner"
+  type         = "email"
+  labels = {
+    email_address = var.alert_email
+  }
+
+  depends_on = [google_project_service.this]
+}
+
+# Every error the API logs: a crash, the store or the payment provider failing, a sweep that
+# could not deliver the owner's notices. The API writes JSON lines with `severity`
+# (RITIS_LOG_FORMAT above), so the level is what Cloud Logging filters on.
+resource "google_monitoring_alert_policy" "api_errors" {
+  display_name = "ritis-api logged an error"
+  combiner     = "OR"
+
+  conditions {
+    display_name = "ERROR in ritis-api logs"
+    condition_matched_log {
+      filter = join(" AND ", [
+        "resource.type=\"cloud_run_revision\"",
+        "resource.labels.service_name=\"${google_cloud_run_v2_service.api.name}\"",
+        "severity>=ERROR",
+      ])
+    }
+  }
+
+  alert_strategy {
+    notification_rate_limit {
+      period = "300s"
+    }
+    auto_close = "1800s"
+  }
+
+  notification_channels = [google_monitoring_notification_channel.owner.id]
+}
+
+# A sweep that never reached the API leaves nothing in the API's logs: Cloud Scheduler's own
+# log of the failed attempt is the trace. Its severity is an assumption checked after the
+# first deploy (infra/README.md, «After the first apply»).
+resource "google_monitoring_alert_policy" "sweep_failed" {
+  display_name = "notice sweep failed"
+  combiner     = "OR"
+
+  conditions {
+    display_name = "failed run of ${google_cloud_scheduler_job.sweep.name}"
+    condition_matched_log {
+      filter = join(" AND ", [
+        "resource.type=\"cloud_scheduler_job\"",
+        "resource.labels.job_id=\"${google_cloud_scheduler_job.sweep.name}\"",
+        "severity>=ERROR",
+      ])
+    }
+  }
+
+  alert_strategy {
+    notification_rate_limit {
+      period = "3600s"
+    }
+    auto_close = "7200s"
+  }
+
+  notification_channels = [google_monitoring_notification_channel.owner.id]
 }
 
 # --- spending -------------------------------------------------------------------------------

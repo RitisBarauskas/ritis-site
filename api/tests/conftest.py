@@ -9,6 +9,7 @@ from ritis_api.app.catalog import Catalog, Offer
 from ritis_api.app.confirm_payment import ConfirmPayment
 from ritis_api.app.deliver_notices import DeliverNotices
 from ritis_api.app.open_booking import CheckoutSettings, OpenBooking, StartBooking
+from ritis_api.app.sweep import Sweep
 from ritis_api.domain.booking import Booking, BookingFormat, Customer, Language
 from ritis_api.domain.identifiers import OrderId
 from ritis_api.domain.money import Currency, Money
@@ -86,6 +87,31 @@ def make_confirm_payment(
         clock=clock,
         recheck_interval=RECHECK,
     )
+
+
+def make_sweep(
+    repository: BookingRepository,
+    confirm_payment: ConfirmPayment,
+    notifier: Notifier,
+    clock: Clock,
+) -> Sweep:
+    return Sweep(
+        repository=repository,
+        confirm_payment=confirm_payment,
+        deliver_notices=DeliverNotices(repository=repository, notifier=notifier),
+        checkout_lifetime=timedelta(seconds=SETTINGS.lifetime_seconds),
+        clock=clock,
+    )
+
+
+@pytest.fixture
+def sweep(
+    repository: InMemoryBookingRepository,
+    confirm_payment: ConfirmPayment,
+    notifier: RecordingNotifier,
+    clock: Clock,
+) -> Sweep:
+    return make_sweep(repository, confirm_payment, notifier, clock)
 
 
 def make_open_booking(

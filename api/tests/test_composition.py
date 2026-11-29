@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import sys
 import uuid
 from collections.abc import Iterator
@@ -16,19 +17,28 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from ritis_api.adapters.firestore import FirestoreBookingRepository
+from ritis_api.adapters.flitt import TEST_MERCHANT_ID
 from ritis_api.adapters.flitt.signature import FlittSigner
 from ritis_api.adapters.memory import InMemoryBookingRepository
-from ritis_api.adapters.telegram import TelegramNotifier
+from ritis_api.adapters.telegram import TEST_PAYMENTS, TelegramNotifier
 from ritis_api.cloud_logging import CloudLoggingFormatter
 from ritis_api.domain.booking import BookingStatus, NoticeKind, OwnerNotice
 from ritis_api.http.flitt import NOTIFICATION_PATH, RETURN_PATH
-from ritis_api.main import build_app, compose
+from ritis_api.main import _notifier, build_app, compose
 from ritis_api.settings import Settings
 from tests.fakes import NOW, Clock, FakeProvider, Ids, RecordingNotifier
 from tests.http.conftest import FORM, KEY
 from tests.support import booking, emulated_firestore_project
 
 SHARED_CATALOG = Path(__file__).resolve().parents[2] / "shared" / "catalog.json"
+
+
+@pytest.fixture(autouse=True)
+def no_ritis_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    # settings() reads the environment as the app does: a RITIS_* exported in the shell must
+    # not decide a test.
+    for name in [n for n in os.environ if n.startswith("RITIS_")]:
+        monkeypatch.delenv(name)
 
 
 @pytest.fixture(autouse=True)
@@ -146,18 +156,22 @@ def test_cloud_run_needs_telegram_and_the_sweep(
     ("field", "value"),
     [
         # What `openssl rand -hex 32 | gcloud secrets versions add ... --data-file=-` stores.
-        ("sweep_token", "a" * 64 + "\n"),
-        ("flitt_secret_key", "test\r\n"),
-        ("flitt_secret_key", " test"),
+        ("sweep_token", "5e1f" * 16 + "\n"),
+        ("sweep_token", "short-sweep-token"),
+        ("flitt_secret_key", "flitt-key-of-ours\r\n"),
+        ("flitt_secret_key", " flitt-key-of-ours"),
         ("telegram_bot_token", "123:token-of-the-bot\n"),
         ("telegram_bot_token", "token-without-the-bot-id"),
     ],
-    ids=["sweep-newline", "flitt-crlf", "flitt-space", "bot-newline", "bot-shape"],
+    ids=["sweep-newline", "sweep-short", "flitt-crlf", "flitt-space", "bot-newline", "bot-shape"],
 )
 def test_a_secret_that_is_not_one_clean_token_stops_the_start(field: str, value: str) -> None:
     # A newline would break the Flitt signature, the bot's URL or the sweep's header silently.
-    with pytest.raises(ValidationError, match=field):
+    with pytest.raises(ValidationError, match=field) as refused:
         settings(**{**PRODUCTION, field: value})
+
+    # The error goes to the start-up log; without its stray character the value is the secret.
+    assert value.strip()[:12] not in str(refused.value)
 
 
 def test_telegram_needs_both_the_token_and_the_chat() -> None:
@@ -257,18 +271,23 @@ def test_on_cloud_run_uvicorn_logs_as_json_too(capsys: pytest.CaptureFixture[str
     assert out.err == ""
 
 
-def test_new_orders_are_limited_as_configured() -> None:
-    provider = FakeProvider()
-    app = compose(
-        settings(booking_requests_per_minute=1),
-        provider=provider,
-        repository=InMemoryBookingRepository(),
-        notifier=RecordingNotifier(),
-        clock=Clock(),
-        new_id=Ids(),
-    )
-    with TestClient(app) as client:
-        assert client.post("/api/bookings", json=FORM, headers=KEY).status_code == 201
-        another = {"Idempotency-Key": "key-0000000000000002"}
+@pytest.mark.parametrize(("merchant_id", "marked"), [(TEST_MERCHANT_ID, True), (1234567, False)])
+def test_notices_say_when_payments_go_through_the_test_merchant(
+    merchant_id: int, marked: bool
+) -> None:
+    texts: list[str] = []
 
-        assert client.post("/api/bookings", json=FORM, headers=another).status_code == 429
+    def bot_api(request: httpx.Request) -> httpx.Response:
+        texts.append(json.loads(request.content)["text"])
+        return httpx.Response(200, json={"ok": True})
+
+    configured = settings(
+        flitt_merchant_id=merchant_id,
+        telegram_bot_token="123:token-of-the-bot",
+        telegram_chat_id=42,
+    )
+    notifier = _notifier(configured, httpx.Client(transport=httpx.MockTransport(bot_api)))
+
+    notifier.send(OwnerNotice(NoticeKind.PAID, NOW), booking())
+
+    assert texts[0].startswith(TEST_PAYMENTS) is marked

@@ -7,7 +7,7 @@ import json
 import httpx
 import pytest
 
-from ritis_api.adapters.telegram import TelegramNotifier
+from ritis_api.adapters.telegram import TEST_PAYMENTS, TelegramNotifier
 from ritis_api.domain.booking import Booking, Customer, NoticeKind, OwnerNotice
 from ritis_api.ports.notifications import NotifierError
 from tests.fakes import NOW
@@ -91,4 +91,23 @@ def test_a_refund_names_the_booking_and_the_customer() -> None:
     notice = OwnerNotice(NoticeKind.REFUNDED, NOW)
     notifier(httpx.MockTransport(bot_api)).send(notice, customer_booking())
 
-    assert texts == [f"Деньги по брони {'a' * 32} возвращены\nstart\nAnna <b> — @anna"]
+    # A part as much as the whole: how much went back is in Flitt's portal.
+    assert texts == [f"Возврат по брони {'a' * 32}\nstart\nAnna <b> — @anna"]
+
+
+def test_while_payments_are_tests_every_message_says_so() -> None:
+    texts: list[str] = []
+
+    def bot_api(request: httpx.Request) -> httpx.Response:
+        texts.append(json.loads(request.content)["text"])
+        return httpx.Response(200, json={"ok": True})
+
+    client = httpx.Client(transport=httpx.MockTransport(bot_api))
+    testing = TelegramNotifier(client, token=TOKEN, chat_id=42, test_payments=True)
+    live = TelegramNotifier(client, token=TOKEN, chat_id=42)
+
+    testing.send(PAID, customer_booking())
+    live.send(PAID, customer_booking())
+
+    assert texts[0] == f"{TEST_PAYMENTS}\n{texts[1]}"
+    assert not texts[1].startswith(TEST_PAYMENTS)

@@ -7,10 +7,10 @@ Backend of ritis.dev: paid bookings of the site's formats and their payments thr
 Ports and adapters, with the rules in the domain:
 
 - `domain/` — the `Booking` aggregate and its `PaymentAttempt`s, `Money`, and `PaymentReport` (what a provider says about an order: `NotCharged` or `Charged`). Pure Python: no HTTP, no SDKs, no storage.
-- `app/` — use cases: `OpenBooking` (create a booking and open a checkout, idempotently), `ConfirmPayment` (apply what the provider reports) and `DeliverNotices` (hand the owner's notices to the messenger, and sweep what it left).
+- `app/` — use cases: `OpenBooking` (create a booking and open a checkout, idempotently), `ConfirmPayment` (apply what the provider reports), `DeliverNotices` (hand the owner's notices to the messenger) and `Sweep` (the periodic run: payments nobody told us about, then notices left behind).
 - `ports/` — what the use cases need from outside: `PaymentProvider`, `BookingRepository`, `Notifier`.
 - `adapters/` — `flitt/` (signature, envelope client, provider, notification check), the Firestore and in-memory repositories, the Telegram and log notifiers.
-- `http/` — FastAPI routes: bookings for the site, Flitt's notification and the customer's return, the internal sweep; error answers and request limits.
+- `http/` — FastAPI routes: bookings for the site, Flitt's notification and the customer's return, the internal sweep; error answers and the body limit.
 - `main.py` — the composition root: `build_app` makes the real adapters, `compose` wires any given ones (tests pass fakes).
 
 ## How a payment is confirmed
@@ -19,15 +19,27 @@ Ports and adapters, with the rules in the domain:
 2. One checkout is one try (`delayed=N`): after a decline the customer comes back and pays again through a new order.
 3. Flitt notifies `POST /api/payments/flitt/notification`; the customer returns through `/api/payments/flitt/return` and is redirected to the booking page, which polls `GET /api/bookings/{id}`.
 4. A notification is only a signal and the return is only navigation: the order is always re-read from Flitt with a signed request and applied to the booking. Repeats change nothing; polling reaches Flitt at most once per few seconds per order and per running instance.
-5. Whatever the provider reports that contradicts the booking (another amount or currency, a second payment, a refund above the charge) is flagged for a human, never guessed or dropped. Refunds are made in Flitt's merchant portal and picked up the same way.
-6. Every answer of the API carries `Cache-Control: no-store`, a crash's included: Firebase Hosting in front of it is a CDN, and a booking's state must never come from a cache.
+5. If neither the notification nor the page ever asks, the sweep does: a checkout that has outlived its lifetime is read from Flitt in the next run (see «The sweep»). So a payment is found long before the retention could delete its booking.
+6. Whatever the provider reports that contradicts the booking (another amount or currency, a second payment, a refund above the charge) is flagged for a human, never guessed or dropped. Refunds are made in Flitt's merchant portal and picked up the same way.
+7. Every answer of the API carries `Cache-Control: no-store`, a crash's included: Firebase Hosting in front of it is a CDN, and a booking's state must never come from a cache.
 
 ## Limits and failures
 
 - A body over 32 KB is refused with 413 before it reaches a route. The largest form the schema admits is about 22 KB of JSON: 3,500 characters, at most 6 bytes each.
 - A form that fails validation is answered with the fields and the reasons (`loc`, `type`), never with what was sent.
-- Requests that may open an order at Flitt (`POST /api/bookings`, `POST /api/bookings/{id}/payments`) are limited per instance: `RITIS_BOOKING_REQUESTS_PER_MINUTE`, 30 by default, then 429 `too_many_requests`. Cloud Run runs at most 3 instances (infra/). That caps what a flood can cost without knowing who floods. A limit per client needs the client's address, and only the forwarding headers carry it; which of them Hosting sets is to be seen on the first deploy.
-- Failures have stable codes in `detail`, which the site tells apart. 404 `booking_not_found`. 409 `booking_conflict`, and `booking_busy` when the booking kept changing. 422 `idempotency_key_reused`. 502 `payment_provider_unavailable`. 503 `storage_unavailable`. 500 `internal_error`.
+- A flood is capped by Cloud Run, not by the API: at most 3 instances of 20 requests each (infra/). Past that, Cloud Run itself answers 429, which the site reads as "busy, try again". A traffic alert tells the owner within minutes.
+  - There is no limit shared by all clients. One like that makes a trickle of junk enough to turn every customer away.
+  - A limit per client needs the client's address. That waits for the first deploy, to see which forwarding header Hosting sets. The service's own `run.app` address is public too, so the leftmost `X-Forwarded-For` is the sender's to choose and cannot be the key.
+- Failures have stable codes in `detail`:
+  - 404 `booking_not_found`;
+  - 409 `booking_conflict`, and `booking_busy` when the booking kept changing;
+  - 413 `request_too_large`;
+  - 422 `idempotency_key_reused`;
+  - 502 `payment_provider_unavailable`;
+  - 503 `storage_unavailable`;
+  - 500 `internal_error`.
+
+  The site tells apart those it has something to say about (`web/src/scripts/booking-api.ts`); for the rest it shows "something went wrong on our side".
 - On Cloud Run every log line is JSON with its `severity` (`RITIS_LOG_FORMAT=json`). Each error alerts the owner by email (infra/).
 
 ## Locally
@@ -59,15 +71,33 @@ uv run pytest -m live                      # against Flitt's test merchant, over
 
 ## Owner notices
 
-The booking records three kinds of notice: a payment, a refund, and each new flag for a human. Each is recorded in the same write as the change. A notice leaves the booking only after the messenger took it, so it is delivered at least once and never lost. Delivery is tried right after the change. A failing messenger, or a bug in it, never fails the request that recorded the money.
+The booking records three kinds of notice: a payment, a refund of any part of it (also one the owner did not make, such as a reversal by the bank), and each new flag for a human. Each is recorded in the same write as the change. A notice leaves the booking only after the messenger took it, so it is delivered at least once and never lost. Delivery is tried right after the change. A failing messenger, or a bug in it, never fails the request that recorded the money.
 
-What a down messenger left is delivered by the sweep. Every ten minutes a Cloud Scheduler job calls `POST /api/internal/notices` with `Authorization: Bearer <RITIS_SWEEP_TOKEN>`. The sweep stops at the first booking it could not finish, since the rest would fail the same way. It then logs an error and answers 503, and the owner is alerted by email either way.
+What a down messenger left is delivered by the sweep (below).
 
 The messenger is Telegram (`RITIS_TELEGRAM_BOT_TOKEN`, `RITIS_TELEGRAM_CHAT_ID`); without them, locally, the log. What a message carries is what the privacy policy lists:
 - a payment or a refund: the booking number, format, name and contact;
 - a flag: the number and the reason;
-- never the description of the task. The bot token is part of Telegram's URL: httpx's request log is silenced and errors carry no URL. On Cloud Run the API refuses to start without Firestore, Telegram and the sweep token.
+- never the description of the task.
+
+While payments go through Flitt's test merchant, every message begins «Тестовая оплата», so that a test card's payment never reads as money received.
+
+The bot token is part of Telegram's URL: httpx's request log is silenced and errors carry no URL. On Cloud Run the API refuses to start in any of these cases:
+- without Firestore, Telegram or the sweep token;
+- with text logs;
+- with a secret holding a space or a line break.
+
+A refused value never appears in the error.
+
+## The sweep
+
+Every ten minutes a Cloud Scheduler job calls `POST /api/internal/sweep` with `Authorization: Bearer <RITIS_SWEEP_TOKEN>` (`app/sweep.py`). Each run, oldest first and at most 50 of each kind:
+
+1. It reads from Flitt every checkout that has outlived its lifetime with no outcome recorded.
+2. It delivers the notices a down messenger left.
+
+A run stops taking new work after 20 seconds; the next run takes the rest. It stops at the first failure of Flitt or of the messenger, since the rest would fail the same way. It then logs an error and answers 503, so the owner is alerted by email both ways: the error alert and the failed Scheduler run.
 
 ## Storage
 
-A booking is one Firestore document in `bookings/{id}`, its payment attempts included; an idempotency key owns a document in `idempotency_keys/{sha256 of the key}`, created in the same transaction, since Firestore has no unique index. A save is a transaction that checks the version it read. A booking nobody paid for carries `expire_at`: 30 days after the last try to pay, as the privacy policy states. Firestore's TTL policy on that field deletes it. A booking that took any money has no `expire_at` and stays. A key always carries `expire_at`, 30 days after its booking was made. A key whose booking is gone counts as free, so the two may be deleted in any order. Firestore errors leave the adapter as `StorageUnavailableError` (503).
+A booking is one Firestore document in `bookings/{id}`, its payment attempts included; an idempotency key owns a document in `idempotency_keys/{sha256 of the key}`, created in the same transaction, since Firestore has no unique index. A save is a transaction that checks the version it read. A booking nobody paid for carries `expire_at`: 30 days after the last try to pay, as the privacy policy states. Firestore's TTL policy on that field deletes it. A booking that took any money has no `expire_at` and stays. A key always carries `expire_at`, 30 days after its booking was made. A key whose booking is gone counts as free, so the two may be deleted in any order. Firestore errors leave the adapter as `StorageUnavailableError` (503). A read gives up after about 8 seconds: the client's own default would retry it for five minutes, while the site's page waits 20. The start and the commit of a transaction keep the client's default of 60 seconds; they come right after reads that went through.

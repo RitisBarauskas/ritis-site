@@ -2,12 +2,8 @@
 
 A booking is one document in `bookings/{id}`: the whole aggregate, its attempts included.
 Firestore has no unique index, so each idempotency key owns a document of its own in
-`idempotency_keys/{sha256 of the key}`, created in the same transaction as the booking.
-
-Field `expire_at` is what the TTL policy on both collections (infra/) deletes by. A booking
-carries it while nobody has paid, so an unpaid form leaves after the retention the privacy
-policy states; a key carries it always, 30 days after its booking was made: only a page still
-open repeats a request, and a key whose booking is gone is taken over by the next add.
+`idempotency_keys/{sha256 of the key}`, written in the same transaction as the booking.
+Retention, and how `expire_at` serves it: api/README.md, «Storage».
 """
 
 from __future__ import annotations
@@ -18,7 +14,14 @@ from contextlib import contextmanager
 from datetime import UTC, date, datetime
 from typing import Any
 
-from google.api_core.exceptions import Aborted, GoogleAPIError
+from google.api_core import retry as retries
+from google.api_core.exceptions import (
+    Aborted,
+    DeadlineExceeded,
+    GoogleAPIError,
+    InternalServerError,
+    ServiceUnavailable,
+)
 from google.cloud import firestore
 
 from ritis_api.domain.booking import (
@@ -44,6 +47,19 @@ from ritis_api.ports.storage import (
 BOOKINGS = "bookings"
 IDEMPOTENCY_KEYS = "idempotency_keys"
 
+# The client's own default retries a read for up to five minutes, while the site's page gives up
+# after 20 s: a store that is down is told within seconds instead, as StorageUnavailableError.
+# The start and the commit of a transaction keep the client's default (60 s): they come right
+# after reads that went through.
+_READ_RETRY = retries.Retry(
+    predicate=retries.if_exception_type(ServiceUnavailable, DeadlineExceeded, InternalServerError),
+    initial=0.1,
+    maximum=1.0,
+    multiplier=2.0,
+    timeout=8.0,
+)
+_READ_TIMEOUT = 5.0
+
 
 class FirestoreBookingRepository:
     # Rounds of the client's own retries a contended creation gets before it gives up.
@@ -62,15 +78,13 @@ class FirestoreBookingRepository:
         def create(transaction: firestore.Transaction) -> None:
             # Reads inside the transaction: a concurrent twin makes one of the two retry and
             # find the key taken, rather than both writing.
-            key = key_ref.get(transaction=transaction)
+            key = _read(key_ref, transaction)
             if (
                 key.exists
-                and self._bookings.document(_data(key)["booking_id"])
-                .get(transaction=transaction)
-                .exists
+                and _read(self._bookings.document(_data(key)["booking_id"]), transaction).exists
             ):
                 raise DuplicateIdempotencyKeyError(booking.idempotency_key)
-            if booking_ref.get(transaction=transaction).exists:
+            if _read(booking_ref, transaction).exists:
                 raise ValueError(f"booking {booking.id} already exists")
             # A key whose booking is gone (deleted after its retention) is free: set, not create.
             transaction.set(
@@ -96,14 +110,14 @@ class FirestoreBookingRepository:
 
     def get(self, booking_id: BookingId) -> Booking:
         with _translated():
-            snapshot = self._bookings.document(booking_id).get()
+            snapshot = _read(self._bookings.document(booking_id))
         if not snapshot.exists:
             raise BookingNotFoundError(booking_id)
         return _decode(booking_id, _data(snapshot))
 
     def find_by_idempotency_key(self, key: str) -> Booking | None:
         with _translated():
-            snapshot = self._keys.document(_key_id(key)).get()
+            snapshot = _read(self._keys.document(_key_id(key)))
         if not snapshot.exists:
             return None
         try:
@@ -117,7 +131,7 @@ class FirestoreBookingRepository:
             filter=firestore.FieldFilter("order_ids", "array_contains", order_id)
         ).limit(1)
         with _translated():
-            found = list(query.stream())
+            found = _stream(query)
         return _decode(BookingId(found[0].id), _data(found[0])) if found else None
 
     def with_unsent_notices(self, limit: int) -> list[Booking]:
@@ -125,7 +139,19 @@ class FirestoreBookingRepository:
             filter=firestore.FieldFilter("has_unsent_notices", "==", True)
         ).limit(limit)
         with _translated():
-            found = list(query.stream())
+            found = _stream(query)
+        return [_decode(BookingId(s.id), _data(s)) for s in found]
+
+    def with_open_payments_older_than(self, cutoff: datetime, limit: int) -> list[Booking]:
+        # A range and an order on one field: its single-field index serves both. A booking with
+        # no open payment holds null there, which a range on timestamps never matches.
+        query = (
+            self._bookings.where(filter=firestore.FieldFilter("payment_open_since", "<", cutoff))
+            .order_by("payment_open_since")
+            .limit(limit)
+        )
+        with _translated():
+            found = _stream(query)
         return [_decode(BookingId(s.id), _data(s)) for s in found]
 
     def save(self, booking: Booking) -> None:
@@ -133,7 +159,7 @@ class FirestoreBookingRepository:
 
         @firestore.transactional
         def write(transaction: firestore.Transaction) -> None:
-            stored = booking_ref.get(transaction=transaction)
+            stored = _read(booking_ref, transaction)
             if not stored.exists:
                 raise BookingNotFoundError(booking.id)
             if _data(stored)["version"] != booking.version:
@@ -164,6 +190,14 @@ def _translated() -> Iterator[None]:
         yield
     except GoogleAPIError as exc:
         raise StorageUnavailableError(type(exc).__name__) from exc
+
+
+def _read(ref: Any, transaction: firestore.Transaction | None = None) -> Any:
+    return ref.get(transaction=transaction, retry=_READ_RETRY, timeout=_READ_TIMEOUT)
+
+
+def _stream(query: Any) -> list[Any]:
+    return list(query.stream(retry=_READ_RETRY, timeout=_READ_TIMEOUT))
 
 
 def _key_id(key: str) -> str:
@@ -204,6 +238,7 @@ def _encode(booking: Booking, *, version: int) -> dict[str, Any]:
         "unsent_notices": [_encode_notice(n) for n in booking.unsent_notices],
         # For with_unsent_notices: an equality filter on a scalar needs no composite index.
         "has_unsent_notices": bool(booking.unsent_notices),
+        "payment_open_since": booking.payment_open_since,
         "version": version,
         "expire_at": booking.discard_after,
     }

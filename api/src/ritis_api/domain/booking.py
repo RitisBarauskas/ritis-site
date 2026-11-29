@@ -152,6 +152,19 @@ class Booking:
         return None
 
     @property
+    def payment_open_since(self) -> datetime | None:
+        """When the payment the customer may still be making began; None when none is open.
+
+        The provider's notice is how its outcome is learnt. One that never came is read from the
+        provider once the checkout has outlived its lifetime (app/sweep.py), well before the
+        retention would delete a booking that took money.
+        """
+        attempt = self.current_attempt
+        if self.status is BookingStatus.AWAITING_PAYMENT and attempt and attempt.is_open:
+            return attempt.created_at
+        return None
+
+    @property
     def can_retry_payment(self) -> bool:
         attempt = self.current_attempt
         return self.status in _RETRYABLE and (
@@ -203,12 +216,14 @@ class Booking:
         """Record what the provider says about one order. Returns False when nothing changed."""
         attempt = self.attempt(order_id)
         before = (self.status, self.review_reason)
+        refund_grew = False
         if isinstance(report, Charged):
             changed = self._record_charge(attempt, report.amount, now)
-            changed = self._record_refund(attempt, report.refunded) or changed
+            refund_grew = self._record_refund(attempt, report.refunded)
+            changed = refund_grew or changed
         else:
             changed = self._record_not_charged(attempt, report)
-        self._note_for_owner(*before, now)
+        self._note_for_owner(*before, refund_grew=refund_grew, now=now)
         return changed
 
     def notice_sent(self, notice: OwnerNotice) -> None:
@@ -283,15 +298,20 @@ class Booking:
         return True
 
     def _note_for_owner(
-        self, status_before: BookingStatus, reason_before: str | None, now: datetime
+        self,
+        status_before: BookingStatus,
+        reason_before: str | None,
+        *,
+        refund_grew: bool,
+        now: datetime,
     ) -> None:
         if self.status is BookingStatus.PAID and status_before is not BookingStatus.PAID:
             self.unsent_notices.append(OwnerNotice(NoticeKind.PAID, now))
-        elif self.status is BookingStatus.REFUNDED and status_before is not BookingStatus.REFUNDED:
-            # Also when the first report already says charged and returned: money came and went,
-            # and a return the owner did not make (a reversal by the bank) must not pass unseen.
+        if refund_grew:
+            # Any money going back, a part of it too, and also in the first report: a return
+            # the owner did not make (a reversal by the bank) must not pass unseen.
             self.unsent_notices.append(OwnerNotice(NoticeKind.REFUNDED, now))
-        elif self.status is BookingStatus.NEEDS_REVIEW and self.review_reason != reason_before:
+        if self.status is BookingStatus.NEEDS_REVIEW and self.review_reason != reason_before:
             self.unsent_notices.append(
                 OwnerNotice(NoticeKind.NEEDS_REVIEW, now, self.review_reason)
             )

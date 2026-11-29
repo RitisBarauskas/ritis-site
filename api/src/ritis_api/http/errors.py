@@ -8,7 +8,6 @@ from fastapi.responses import JSONResponse
 
 from ritis_api.app.open_booking import IdempotencyKeyReusedError
 from ritis_api.domain.errors import BookingError
-from ritis_api.http.limits import TooManyRequestsError
 from ritis_api.ports.payments import PaymentProviderError
 from ritis_api.ports.storage import (
     BookingNotFoundError,
@@ -49,13 +48,6 @@ def install_error_handlers(app: FastAPI) -> None:
     async def busy(_: Request, exc: Exception) -> JSONResponse:
         log.warning("booking kept changing under us: %s", exc)
         return answer("booking_busy", 409)
-
-    @app.exception_handler(TooManyRequestsError)
-    async def too_many(_: Request, __: Exception) -> JSONResponse:
-        log.warning("booking requests over this instance's limit")
-        response = answer("too_many_requests", 429)
-        response.headers["Retry-After"] = "60"
-        return response
 
     @app.exception_handler(PaymentProviderError)
     async def provider_failed(_: Request, exc: Exception) -> JSONResponse:

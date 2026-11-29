@@ -1,10 +1,6 @@
-"""What one request, and a flood of them, may cost this instance."""
+"""What one request may cost this instance."""
 
 from __future__ import annotations
-
-import threading
-import time
-from collections.abc import Callable
 
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -12,38 +8,6 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 # The largest body the API takes: the largest form the schema admits is about 22 KB of JSON,
 # Flitt's notification and return far less. Cloud Run alone would accept 32 MiB.
 MAX_BODY_BYTES = 32 * 1024
-
-
-class TooManyRequestsError(Exception):
-    pass
-
-
-class RateLimit:
-    """At most `per_minute` requests a minute through this instance, whoever sends them.
-
-    A ceiling on what a flood can cost (Firestore writes, orders at the payment provider)
-    without knowing who floods: a limit per client needs the client's address, which only the
-    forwarding headers carry.
-    """
-
-    def __init__(self, per_minute: int, clock: Callable[[], float] = time.monotonic) -> None:
-        self._capacity = float(per_minute)
-        self._refill_per_second = per_minute / 60
-        self._clock = clock
-        self._tokens = self._capacity
-        self._checked = clock()
-        self._lock = threading.Lock()
-
-    def take(self) -> None:
-        """Raises TooManyRequestsError when the minute's requests are spent."""
-        with self._lock:
-            now = self._clock()
-            elapsed = max(0.0, now - self._checked)
-            self._tokens = min(self._capacity, self._tokens + elapsed * self._refill_per_second)
-            self._checked = now
-            if self._tokens < 1:
-                raise TooManyRequestsError
-            self._tokens -= 1
 
 
 class BodyLimit:

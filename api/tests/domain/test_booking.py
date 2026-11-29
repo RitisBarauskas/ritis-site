@@ -295,10 +295,37 @@ def test_a_payment_leaves_one_notice_for_the_owner() -> None:
 
     booking.apply_report(O1, charged(), NOW)
     booking.apply_report(O1, charged(), NOW)
-    booking.apply_report(O1, charged(refunded=eur(5000)), NOW)
 
-    # A repeat and a partial refund leave it paid: still the one notice.
-    assert booking.unsent_notices == [OwnerNotice(NoticeKind.PAID, NOW)]
+    assert booking.unsent_notices == [OwnerNotice(NoticeKind.PAID, NOW)], "a repeat is no news"
+
+
+def test_a_partial_refund_leaves_a_notice_each_time_more_goes_back() -> None:
+    booking = with_checkout(new_booking(), O1)
+    booking.apply_report(O1, charged(), NOW)
+
+    booking.apply_report(O1, charged(refunded=eur(5000)), NOW)
+    booking.apply_report(O1, charged(refunded=eur(5000)), NOW)  # a repeat: no news
+    booking.apply_report(O1, charged(refunded=eur(8000)), NOW)
+
+    assert booking.status is BookingStatus.PAID, "partly refunded is still paid"
+    assert [n.kind for n in booking.unsent_notices] == [
+        NoticeKind.PAID,
+        NoticeKind.REFUNDED,
+        NoticeKind.REFUNDED,
+    ]
+
+
+def test_an_open_payment_counts_from_its_try_until_it_is_settled() -> None:
+    booking = new_booking()
+    assert booking.payment_open_since is None, "no checkout yet: nothing to pay through"
+
+    booking = with_checkout(booking, O1)
+    attempt = booking.current_attempt
+    assert attempt is not None
+    assert booking.payment_open_since == attempt.created_at
+
+    booking.apply_report(O1, charged(), NOW)
+    assert booking.payment_open_since is None
 
 
 def test_each_new_problem_leaves_a_notice_with_its_reason() -> None:
@@ -311,6 +338,7 @@ def test_each_new_problem_leaves_a_notice_with_its_reason() -> None:
 
     assert booking.unsent_notices == [
         OwnerNotice(NoticeKind.NEEDS_REVIEW, NOW, first),
+        OwnerNotice(NoticeKind.REFUNDED, NOW),  # money went back, more than came: both
         OwnerNotice(NoticeKind.NEEDS_REVIEW, NOW, booking.review_reason),
     ]
     assert first != booking.review_reason

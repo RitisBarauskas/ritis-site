@@ -134,3 +134,23 @@ def test_finds_the_bookings_that_keep_unsent_notices(repository: BookingReposito
 
     assert sorted(b.id for b in found) == ["2" * 32, "3" * 32, "4" * 32]
     assert len(few) == 2
+
+
+def test_finds_open_payments_older_than_a_cutoff_the_oldest_first(
+    repository: BookingRepository,
+) -> None:
+    # Ids in the opposite order of age: a store that answered in id order would show it.
+    for n, minutes_ago in [(1, 20), (2, 30), (3, 10)]:
+        opened = booking(booking_id=str(n) * 32, key=f"key-000000000000000{n}")
+        attempt = opened.current_attempt
+        assert attempt is not None
+        attempt.created_at = NOW - timedelta(minutes=minutes_ago)
+        opened.attach_checkout(attempt.order_id, f"https://pay.example/{n}", f"payment-{n}")
+        repository.add(opened)
+    repository.add(booking(booking_id="4" * 32, key="key-0000000000000004"))  # no checkout yet
+
+    found = repository.with_open_payments_older_than(NOW - timedelta(minutes=15), limit=10)
+    first = repository.with_open_payments_older_than(NOW - timedelta(minutes=15), limit=1)
+
+    assert [b.id for b in found] == ["2" * 32, "1" * 32]
+    assert [b.id for b in first] == ["2" * 32]

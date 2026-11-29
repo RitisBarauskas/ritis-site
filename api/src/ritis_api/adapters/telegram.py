@@ -17,21 +17,25 @@ from ritis_api.ports.notifications import NotifierError
 
 TELEGRAM_API = "https://api.telegram.org"
 _MESSAGE_LIMIT = 4096  # Telegram's limit for one text message
+TEST_PAYMENTS = "Тестовая оплата: мерчант Flitt тестовый, деньги не списаны"
 
 
 class TelegramNotifier:
     def __init__(
-        self, http: httpx.Client, *, token: str, chat_id: int, base_url: str = TELEGRAM_API
+        self, http: httpx.Client, *, token: str, chat_id: int, test_payments: bool = False
     ) -> None:
         self._http = http
-        self._url = f"{base_url}/bot{token}/sendMessage"
+        self._url = f"{TELEGRAM_API}/bot{token}/sendMessage"
         self._chat_id = chat_id
+        # While payments go through a test merchant, a test card's "paid" must never read as
+        # money received.
+        self._test_payments = test_payments
 
     def send(self, notice: OwnerNotice, booking: Booking) -> None:
         # Plain text, no parse mode: a customer's name cannot turn into markup or a link.
         payload = {
             "chat_id": self._chat_id,
-            "text": message(notice, booking)[:_MESSAGE_LIMIT],
+            "text": self._text(notice, booking)[:_MESSAGE_LIMIT],
             "link_preview_options": {"is_disabled": True},
         }
         try:
@@ -41,6 +45,10 @@ class TelegramNotifier:
         if response.status_code != httpx.codes.OK:
             raise NotifierError(f"Telegram answered {response.status_code}")
 
+    def _text(self, notice: OwnerNotice, booking: Booking) -> str:
+        text = message(notice, booking)
+        return f"{TEST_PAYMENTS}\n{text}" if self._test_payments else text
+
 
 def message(notice: OwnerNotice, booking: Booking) -> str:
     who = f"{booking.customer.name} — {booking.customer.contact}"
@@ -48,7 +56,7 @@ def message(notice: OwnerNotice, booking: Booking) -> str:
         case NoticeKind.PAID:
             return f"Оплачена бронь {booking.id}\n{booking.format}\n{who}"
         case NoticeKind.REFUNDED:
-            return f"Деньги по брони {booking.id} возвращены\n{booking.format}\n{who}"
+            return f"Возврат по брони {booking.id}\n{booking.format}\n{who}"
         case NoticeKind.NEEDS_REVIEW:
             return f"Бронь {booking.id} ждёт проверки\n{notice.reason}"
         case _:

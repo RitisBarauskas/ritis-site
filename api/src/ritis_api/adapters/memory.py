@@ -3,6 +3,7 @@ from __future__ import annotations
 import copy
 import threading
 from collections.abc import Callable
+from datetime import datetime
 
 from ritis_api.domain.booking import Booking
 from ritis_api.domain.identifiers import BookingId, OrderId
@@ -52,6 +53,14 @@ class InMemoryBookingRepository:
             found = [b for b in self._bookings.values() if b.unsent_notices][:limit]
             return [copy.deepcopy(b) for b in found]
 
+    def with_open_payments_older_than(self, cutoff: datetime, limit: int) -> list[Booking]:
+        with self._lock:
+            found = sorted(
+                (b for b in self._bookings.values() if _opened_before(b, cutoff)),
+                key=lambda b: b.payment_open_since or cutoff,
+            )
+            return [copy.deepcopy(b) for b in found[:limit]]
+
     def save(self, booking: Booking) -> None:
         with self._lock:
             stored = self._bookings.get(booking.id)
@@ -65,3 +74,8 @@ class InMemoryBookingRepository:
     def _find(self, matches: Callable[[Booking], bool]) -> Booking | None:
         found = next((b for b in self._bookings.values() if matches(b)), None)
         return copy.deepcopy(found) if found is not None else None
+
+
+def _opened_before(booking: Booking, cutoff: datetime) -> bool:
+    opened = booking.payment_open_since
+    return opened is not None and opened < cutoff

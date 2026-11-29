@@ -9,6 +9,8 @@ from ritis_api.adapters.flitt.signature import FlittSigner
 from ritis_api.ports.payments import OrderNotFoundError, PaymentProviderError
 
 BASE_URL = "https://pay.flitt.com"
+# Flitt's public test merchant: its checkout takes test cards, and no money moves.
+TEST_MERCHANT_ID = 1549901
 
 # https://docs.flitt.com/api/response-codes/
 _ERRORS_BY_CODE: dict[str, type[PaymentProviderError]] = {

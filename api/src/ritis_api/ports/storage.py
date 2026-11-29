@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Protocol
 
 from ritis_api.domain.booking import Booking
@@ -44,6 +45,10 @@ class BookingRepository(Protocol):
 
     def with_unsent_notices(self, limit: int) -> list[Booking]:
         """Up to `limit` bookings that keep owner notices not yet delivered."""
+        ...
+
+    def with_open_payments_older_than(self, cutoff: datetime, limit: int) -> list[Booking]:
+        """Up to `limit` bookings whose open payment began before `cutoff`, the oldest first."""
         ...
 
     def save(self, booking: Booking) -> None:

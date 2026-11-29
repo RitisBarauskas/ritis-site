@@ -21,7 +21,7 @@ class LoggingNotifier:
                     booking.price,
                 )
             case NoticeKind.REFUNDED:
-                log.info("booking refunded: id=%s", booking.id)
+                log.info("money returned on booking: id=%s", booking.id)
             case NoticeKind.NEEDS_REVIEW:
                 log.error("booking needs review: id=%s reason=%s", booking.id, notice.reason)
             case _:

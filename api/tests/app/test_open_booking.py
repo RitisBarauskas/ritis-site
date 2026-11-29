@@ -119,7 +119,10 @@ def test_a_repeat_after_the_checkout_lifetime_asks_the_provider_first(
 
 
 def test_a_repeat_of_an_outlived_checkout_fails_while_the_provider_is_down(
-    open_booking: OpenBooking, provider: FakeProvider, clock: Clock
+    open_booking: OpenBooking,
+    provider: FakeProvider,
+    repository: InMemoryBookingRepository,
+    clock: Clock,
 ) -> None:
     first = open_booking.start(start_command())
     clock.advance(SETTINGS.lifetime_seconds)
@@ -128,7 +131,25 @@ def test_a_repeat_of_an_outlived_checkout_fails_while_the_provider_is_down(
     with pytest.raises(PaymentProviderError):
         open_booking.start(start_command())
 
-    assert first.open_checkout_url is not None
+    assert len(provider.checkout_requests) == 1, "no new order while the old one is unknown"
+    assert repository.get(first.id).attempts == first.attempts
+
+
+def test_a_poll_just_before_does_not_let_a_repeat_hand_out_an_outlived_checkout(
+    open_booking: OpenBooking,
+    confirm_payment: ConfirmPayment,
+    provider: FakeProvider,
+    clock: Clock,
+) -> None:
+    # The page's poll has its own pace (one provider read per order and interval): it must not
+    # spend the read that the repeat needs.
+    first = open_booking.start(start_command())
+    clock.advance(SETTINGS.lifetime_seconds)
+    provider.report_error = PaymentProviderError("down")
+    confirm_payment.refresh(first.id)
+
+    with pytest.raises(PaymentProviderError):
+        open_booking.start(start_command())
 
 
 def test_a_repeat_within_the_lifetime_does_not_ask_the_provider(

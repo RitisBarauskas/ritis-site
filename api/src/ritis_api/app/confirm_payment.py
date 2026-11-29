@@ -1,7 +1,7 @@
 """Recording what the provider says about an order.
 
 Every trigger ends here: the provider's notification, the customer's booking page asking, a
-retry. Repeating a confirmation is harmless.
+repeated request, the periodic sweep. Repeating a confirmation is harmless.
 """
 
 from __future__ import annotations
@@ -50,26 +50,35 @@ class ConfirmPayment:
         return self._settle(booking, order_id)
 
     def reread(self, booking_id: BookingId) -> Booking:
-        """Re-read the open payment of a booking from the provider, at most once per interval
-        per order. Raises PaymentProviderError when the provider cannot answer."""
+        """Read the open payment of a booking from the provider and record what it says.
+
+        Raises PaymentProviderError when the provider cannot answer.
+        """
         booking = self._repository.get(booking_id)
-        attempt = booking.current_attempt
-        if booking.status is not BookingStatus.AWAITING_PAYMENT or not (
-            attempt and attempt.is_open and self._holds(attempt)
-        ):
-            return booking
-        if not self._rechecks.admit(attempt.order_id):
-            return booking
-        return self._settle(booking, attempt.order_id)
+        attempt = self._open_attempt(booking)
+        return booking if attempt is None else self._settle(booking, attempt.order_id)
 
     def refresh(self, booking_id: BookingId) -> Booking:
-        """As reread, for the booking page's poll: a provider out of reach leaves the booking as
-        stored, and the page asks again; the provider's notification remains the main path."""
+        """As reread, for the booking page's poll: at most one provider read per order and
+        interval, and a provider out of reach leaves the booking as stored, for the page to ask
+        again. The provider's notification remains the main path."""
+        booking = self._repository.get(booking_id)
+        attempt = self._open_attempt(booking)
+        if attempt is None or not self._rechecks.admit(attempt.order_id):
+            return booking
         try:
-            return self.reread(booking_id)
+            return self._settle(booking, attempt.order_id)
         except PaymentProviderError:
             log.warning("could not re-check the payment of booking %s", booking_id, exc_info=True)
-            return self._repository.get(booking_id)
+            return booking
+
+    def _open_attempt(self, booking: Booking) -> PaymentAttempt | None:
+        attempt = booking.current_attempt
+        if booking.status is BookingStatus.AWAITING_PAYMENT and (
+            attempt and attempt.is_open and self._holds(attempt)
+        ):
+            return attempt
+        return None
 
     def _holds(self, attempt: PaymentAttempt) -> bool:
         """Only the provider that holds an order may settle it."""

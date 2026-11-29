@@ -19,6 +19,7 @@ from ritis_api.ports.payments import (
     OrderNotFoundError,
     PaymentProviderError,
 )
+from ritis_api.ports.storage import StorageUnavailableError
 
 NOW = datetime(2026, 11, 27, 12, 0, tzinfo=UTC)
 
@@ -151,6 +152,9 @@ class RacingRepository:
     def with_unsent_notices(self, limit: int) -> list[Booking]:
         return self._inner.with_unsent_notices(limit)
 
+    def with_open_payments_older_than(self, cutoff: datetime, limit: int) -> list[Booking]:
+        return self._inner.with_open_payments_older_than(cutoff, limit)
+
     def _race(self) -> None:
         if not self.raced:
             self.raced = True
@@ -180,3 +184,12 @@ class RecordingNotifier:
                 self.review.append(booking.id)
             case _:
                 assert_never(notice.kind)
+
+
+class MarkingFails(InMemoryBookingRepository):
+    """Keeps every change, then fails as an unreachable store on a save that marks a notice."""
+
+    def save(self, booking: Booking) -> None:
+        if len(booking.unsent_notices) < len(self.get(booking.id).unsent_notices):
+            raise StorageUnavailableError("ServiceUnavailable")
+        super().save(booking)

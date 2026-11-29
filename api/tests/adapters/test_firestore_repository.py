@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import threading
+import time
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from functools import partial
 from typing import Any
 
 import pytest
-from google.api_core.exceptions import ServiceUnavailable
 from google.cloud import firestore
 
 from ritis_api.adapters.firestore import BOOKINGS, IDEMPOTENCY_KEYS, FirestoreBookingRepository
@@ -23,7 +24,7 @@ from ritis_api.ports.storage import (
     StorageUnavailableError,
 )
 from tests.fakes import NOW
-from tests.support import booking, emulated_firestore
+from tests.support import EMULATOR, booking, emulated_firestore
 
 pytestmark = pytest.mark.firestore
 
@@ -162,22 +163,61 @@ def test_a_key_whose_booking_is_gone_is_taken_by_the_next_booking() -> None:
     assert found.id == "b" * 32
 
 
-class _Unreachable:
-    """A Firestore client whose every call fails as an unreachable service does."""
-
-    def collection(self, _: str) -> _Unreachable:
-        return self
-
-    def document(self, _: str) -> _Unreachable:
-        return self
-
-    def get(self) -> None:
-        # google.api_core leaves its exception constructors unannotated.
-        raise ServiceUnavailable("connection refused")  # type: ignore[no-untyped-call]
-
-
-def test_an_unreachable_store_answers_with_the_port_error() -> None:
-    repository = FirestoreBookingRepository(_Unreachable())  # type: ignore[arg-type]
+@pytest.mark.parametrize(
+    "read",
+    [
+        lambda r: r.get(BookingId("a" * 32)),
+        lambda r: r.with_open_payments_older_than(NOW, 10),
+    ],
+    ids=["document", "query"],
+)
+def test_a_store_out_of_reach_is_told_within_seconds(
+    monkeypatch: pytest.MonkeyPatch, read: Callable[[FirestoreBookingRepository], object]
+) -> None:
+    # The real client against a port nobody listens on. Its own default would retry the read
+    # for five minutes; the site's page gives up after 20 s.
+    monkeypatch.setenv(EMULATOR, "127.0.0.1:1")
+    repository = FirestoreBookingRepository(firestore.Client(project="demo-unreachable"))
+    started = time.monotonic()
 
     with pytest.raises(StorageUnavailableError):
-        repository.get(BookingId("a" * 32))
+        read(repository)
+
+    assert time.monotonic() - started < 15
+
+
+def test_a_twin_that_loses_hears_the_key_is_taken_not_busy(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Two twins with one try each, both reading the key before either commits: the loser's
+    # client gives up, and with no rounds left only the check for a winning twin can tell it
+    # "taken" rather than "busy, try again".
+    client = emulated_firestore()
+    repository = FirestoreBookingRepository(client)
+    monkeypatch.setattr(client, "transaction", partial(client.transaction, max_attempts=1))
+    monkeypatch.setattr(FirestoreBookingRepository, "_CREATE_ROUNDS", 1)
+    both_read = threading.Barrier(2, timeout=20)
+    waited = threading.local()
+    read = firestore.DocumentReference.get
+
+    def first_read_waits(self: firestore.DocumentReference, *args: Any, **kwargs: Any) -> Any:
+        snapshot = read(self, *args, **kwargs)
+        if kwargs.get("transaction") is not None and not getattr(waited, "done", False):
+            waited.done = True
+            both_read.wait()
+        return snapshot
+
+    monkeypatch.setattr(firestore.DocumentReference, "get", first_read_waits)
+
+    def add(twin: Booking) -> str:
+        try:
+            repository.add(twin)
+        except DuplicateIdempotencyKeyError:
+            return "refused"
+        except ConcurrentModificationError:
+            return "busy"
+        return "added"
+
+    twins = [booking(booking_id="1" * 32), booking(booking_id="2" * 32)]
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        outcomes = sorted(pool.map(add, twins))
+
+    assert outcomes == ["added", "refused"]

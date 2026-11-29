@@ -12,7 +12,7 @@ from fastapi import FastAPI
 from google.cloud import firestore
 
 from ritis_api.adapters.firestore import FirestoreBookingRepository
-from ritis_api.adapters.flitt import FlittNotifications, FlittPaymentProvider
+from ritis_api.adapters.flitt import TEST_MERCHANT_ID, FlittNotifications, FlittPaymentProvider
 from ritis_api.adapters.log_notifier import LoggingNotifier
 from ritis_api.adapters.memory import InMemoryBookingRepository
 from ritis_api.adapters.telegram import TelegramNotifier
@@ -21,10 +21,10 @@ from ritis_api.app.confirm_payment import ConfirmPayment
 from ritis_api.app.deliver_notices import DeliverNotices
 from ritis_api.app.open_booking import OpenBooking
 from ritis_api.app.runtime import Clock, IdFactory
+from ritis_api.app.sweep import Sweep
 from ritis_api.cloud_logging import CloudLoggingFormatter
 from ritis_api.http.app import Lifespan, create_app
 from ritis_api.http.flitt import flitt_checkout_settings
-from ritis_api.http.limits import RateLimit
 from ritis_api.ports.notifications import Notifier
 from ritis_api.ports.payments import PaymentProvider
 from ritis_api.ports.storage import BookingRepository
@@ -88,6 +88,13 @@ def compose(
         clock=clock,
         new_id=new_id,
     )
+    sweep = Sweep(
+        repository=repository,
+        confirm_payment=confirm_payment,
+        deliver_notices=deliver_notices,
+        checkout_lifetime=timedelta(seconds=settings.checkout_lifetime_seconds),
+        clock=clock,
+    )
     return create_app(
         open_booking=open_booking,
         confirm_payment=confirm_payment,
@@ -95,8 +102,7 @@ def compose(
             merchant_id=settings.flitt_merchant_id,
             secret_key=settings.flitt_secret_key.get_secret_value(),
         ),
-        deliver_notices=deliver_notices,
-        booking_limit=RateLimit(settings.booking_requests_per_minute),
+        sweep=sweep,
         site_url=settings.site_url,
         sweep_token=settings.sweep_token.get_secret_value() if settings.sweep_token else None,
         lifespan=lifespan,
@@ -133,4 +139,5 @@ def _notifier(settings: Settings, http: httpx.Client) -> Notifier:
         http,
         token=settings.telegram_bot_token.get_secret_value(),
         chat_id=settings.telegram_chat_id,
+        test_payments=settings.flitt_merchant_id == TEST_MERCHANT_ID,
     )

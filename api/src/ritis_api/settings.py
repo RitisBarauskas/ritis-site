@@ -24,7 +24,11 @@ class Settings(BaseSettings):
 
     # An unknown name in .env is a typo that would otherwise be silently ignored; for the
     # environment itself see _no_unknown_ritis_variables.
-    model_config = SettingsConfigDict(env_prefix="RITIS_", env_file=".env", extra="forbid")
+    # A refused value never appears in the error: for a secret it is the secret itself, short
+    # of the stray line break that got it refused, and the error goes to the start-up log.
+    model_config = SettingsConfigDict(
+        env_prefix="RITIS_", env_file=".env", extra="forbid", hide_input_in_errors=True
+    )
 
     flitt_merchant_id: int
     flitt_secret_key: SecretStr
@@ -36,8 +40,6 @@ class Settings(BaseSettings):
     checkout_lifetime_seconds: int = Field(default=3600, ge=300, le=86400)
     recheck_interval_seconds: float = Field(default=5.0, ge=1, le=60)
     http_timeout_seconds: float = Field(default=10.0, gt=0, le=30)
-    # Requests a minute that may open an order at the payment provider, per instance.
-    booking_requests_per_minute: int = Field(default=30, ge=1, le=600)
     # json on Cloud Run, where Cloud Logging reads the level from each line.
     log_format: Literal["text", "json"] = "text"
     # Where bookings live: process memory for one local process, Firestore for Cloud Run. The

@@ -10,7 +10,7 @@ class NotifierError(Exception):
 
 
 class Notifier(Protocol):
-    """Tells the owner about bookings that need a human."""
+    """Tells the owner what a booking's notice says: a payment, a refund, a flag."""
 
     def send(self, notice: OwnerNotice, booking: Booking) -> None:
         """Deliver the notice, or raise NotifierError."""

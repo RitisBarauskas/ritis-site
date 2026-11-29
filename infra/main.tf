@@ -146,8 +146,11 @@ resource "google_cloud_run_v2_service" "api" {
       max_instance_count = 3
     }
     # Requests one instance serves at once; with the instances above, what a flood can hold
-    # open. The API's own limit on new orders is per instance as well (api/README.md).
+    # open. Past that, Cloud Run itself answers 429, which the site reads as "busy, try again".
     max_instance_request_concurrency = 20
+    # A request that hangs is cut here, not after the default five minutes. The sweep's own
+    # budget (app/sweep.py) leaves room for one slow provider or messenger call past it.
+    timeout = "60s"
 
     containers {
       image = var.api_image
@@ -229,17 +232,19 @@ resource "google_cloud_run_v2_service_iam_member" "public" {
 
 # --- the notice sweep -----------------------------------------------------------------------
 
-# Delivers owner notices a down messenger left behind (api/README.md). It calls Cloud Run
-# directly: the sweep has no reason to pass through the site's CDN and its rewrite rules.
+# Reads payments nobody told the API about, then delivers the owner notices a down messenger
+# left (api/README.md, «The sweep»). It calls Cloud Run directly: the sweep has no reason to
+# pass through the site's CDN and its rewrite rules.
 resource "google_cloud_scheduler_job" "sweep" {
-  name      = "ritis-notice-sweep"
-  region    = var.region
-  schedule  = "*/10 * * * *"
-  time_zone = "Etc/UTC"
+  name             = "ritis-sweep"
+  region           = var.region
+  schedule         = "*/10 * * * *"
+  time_zone        = "Etc/UTC"
+  attempt_deadline = "90s" # past the service's own 60 s, so a slow run is cut there first
 
   http_target {
     http_method = "POST"
-    uri         = "${google_cloud_run_v2_service.api.uri}/api/internal/notices"
+    uri         = "${google_cloud_run_v2_service.api.uri}/api/internal/sweep"
     headers = {
       Authorization = "Bearer ${data.google_secret_manager_secret_version.sweep_token.secret_data}"
     }
@@ -265,7 +270,7 @@ resource "google_monitoring_notification_channel" "owner" {
 }
 
 # Every error the API logs: a crash, the store or the payment provider failing, a sweep that
-# could not deliver the owner's notices. The API writes JSON lines with `severity`
+# could not finish its work. The API writes JSON lines with `severity`
 # (RITIS_LOG_FORMAT above), so the level is what Cloud Logging filters on.
 resource "google_monitoring_alert_policy" "api_errors" {
   display_name = "ritis-api logged an error"
@@ -296,7 +301,7 @@ resource "google_monitoring_alert_policy" "api_errors" {
 # log of the failed attempt is the trace. Its severity is an assumption checked after the
 # first deploy (infra/README.md, «After the first apply»).
 resource "google_monitoring_alert_policy" "sweep_failed" {
-  display_name = "notice sweep failed"
+  display_name = "sweep failed"
   combiner     = "OR"
 
   conditions {
@@ -315,6 +320,35 @@ resource "google_monitoring_alert_policy" "sweep_failed" {
       period = "3600s"
     }
     auto_close = "7200s"
+  }
+
+  notification_channels = [google_monitoring_notification_channel.owner.id]
+}
+
+# Far more requests than the site's visitors make: a flood, which costs money while it lasts.
+# This tells the owner within minutes; the budget below only within hours.
+resource "google_monitoring_alert_policy" "traffic" {
+  display_name = "ritis-api traffic far above normal"
+  combiner     = "OR"
+
+  conditions {
+    display_name = "over ${var.alert_requests_per_second} requests a second for 5 minutes"
+    condition_threshold {
+      filter = join(" AND ", [
+        "resource.type=\"cloud_run_revision\"",
+        "resource.labels.service_name=\"${google_cloud_run_v2_service.api.name}\"",
+        "metric.type=\"run.googleapis.com/request_count\"",
+      ])
+      comparison      = "COMPARISON_GT"
+      threshold_value = var.alert_requests_per_second
+      duration        = "300s"
+
+      aggregations {
+        alignment_period     = "60s"
+        per_series_aligner   = "ALIGN_RATE"
+        cross_series_reducer = "REDUCE_SUM"
+      }
+    }
   }
 
   notification_channels = [google_monitoring_notification_channel.owner.id]
@@ -343,6 +377,11 @@ resource "google_billing_budget" "monthly" {
     content {
       threshold_percent = threshold_rules.value
     }
+  }
+
+  # By default only the billing account's admins hear of it; the owner's address too.
+  all_updates_rule {
+    monitoring_notification_channels = [google_monitoring_notification_channel.owner.id]
   }
 
   depends_on = [google_project_service.this]

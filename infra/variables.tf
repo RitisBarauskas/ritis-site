@@ -38,9 +38,9 @@ variable "site_url" {
 }
 
 variable "flitt_merchant_id" {
-  description = "Flitt merchant; 1549901 is Flitt's public test merchant."
+  # No default: which merchant takes the money is decided in terraform.tfvars, every time.
+  description = "Flitt merchant; 1549901 is Flitt's public test merchant (infra/README.md, «Going live»)."
   type        = number
-  default     = 1549901
 }
 
 variable "telegram_chat_id" {
@@ -62,4 +62,10 @@ variable "secret_versions" {
     sweep_token        = optional(number, 1)
   })
   default = {}
+}
+
+variable "alert_requests_per_second" {
+  description = "Requests a second to the API, held for 5 minutes, that alert the owner."
+  type        = number
+  default     = 5
 }

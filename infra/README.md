@@ -4,15 +4,14 @@ Everything the API needs on Google Cloud, in project `ritis-dev` (`europe-west1`
 
 - Firestore: TTL on `expire_at`, 7 days of point-in-time recovery, a daily backup kept 7 days.
 - Artifact Registry.
-- The `ritis-api` Cloud Run service with its own service account.
+- The `ritis-api` Cloud Run service with its own service account: at most 3 instances of 20 requests each, every request cut at 60 s.
 - Secrets in Secret Manager.
-- The notice sweep in Cloud Scheduler.
-- Email alerts on the API's errors and on failed sweeps.
-- A monthly budget alert.
+- The sweep in Cloud Scheduler, every ten minutes: payments nobody told the API about, then the owner's notices a down messenger left.
+- Email alerts: any error the API logs, a failed sweep, traffic far above normal. The monthly budget also writes to the same address.
 
 Firebase Hosting forwards `/api/**` to the service (`firebase.json`).
 
-State is kept on the owner's machine (`terraform.tfstate`, git-ignored). It holds one secret value: the sweep token, because Cloud Scheduler has to present it. Anyone who can view the project's Scheduler jobs can read it too. It opens one thing: a run of the sweep, which only delivers notices already due. The Flitt key and the bot token are named by version only: their values never pass through Terraform or this repository.
+State is kept on the owner's machine (`terraform.tfstate`, git-ignored). It holds one secret value: the sweep token, because Cloud Scheduler has to present it. Anyone who can view the project's Scheduler jobs can read it too. It opens one thing: a run of the sweep, which only does what the schedule does anyway. The Flitt key and the bot token are named by version only: their values never pass through Terraform or this repository.
 
 ## First time
 
@@ -42,10 +41,11 @@ terraform init
 2. **`infra/terraform.tfvars`** (git-ignored):
 
    ```hcl
-   billing_account  = "…"   # gcloud billing accounts list
-   budget_amount    = …     # a month, in the billing account's currency
-   telegram_chat_id = …     # from step 1
-   alert_email      = "…"   # where alerts go
+   billing_account   = "…"      # gcloud billing accounts list
+   budget_amount     = …        # a month, in the billing account's currency
+   telegram_chat_id  = …        # from step 1
+   alert_email       = "…"      # where alerts go
+   flitt_merchant_id = 1549901  # Flitt's test merchant, until «Going live»
    ```
 
 3. **The registry and the secrets, still empty**, so that an image and values can be put there. Terraform asks for every variable even for a targeted apply. The service is not made yet, so any digest does here:
@@ -67,46 +67,70 @@ terraform init
    unset TELEGRAM_TOKEN FLITT_KEY
    ```
 
-5. **The image, then everything else.** Run this from the repository root. Cloud Run runs `linux/amd64` images:
+5. **The image, then everything else.** `push-image.sh` builds the image from a clean checkout of `origin/main`, never from the working copy, and prints its reference by digest:
 
    ```sh
    gcloud auth configure-docker europe-west1-docker.pkg.dev
-   TAG=europe-west1-docker.pkg.dev/ritis-dev/api/ritis-api:$(git rev-parse --short HEAD)
-   docker build --platform linux/amd64 -f api/Dockerfile -t "$TAG" . && docker push "$TAG"
-   IMAGE=$(docker inspect --format='{{index .RepoDigests 0}}' "$TAG")   # …/ritis-api@sha256:…
-   (cd infra && terraform apply -var "api_image=$IMAGE")
+   terraform apply -var "api_image=$(./push-image.sh)"
    ```
+
+   A first apply that fails on the service's start can be IAM still spreading the access just granted to its secrets. Run the same apply again.
 
 6. **The site**, so that Hosting forwards `/api/**`. From the repository root: `npx firebase-tools deploy --only hosting --project ritis-dev`. Its predeploy checks, tests and builds the site.
 
 ## After the first apply
 
-Three checks. Each one shows something the configuration alone cannot.
+Five checks, run from `infra/`. Each one shows something the configuration alone cannot.
 
-1. **The API answers through the site.**
+1. **The API answers through the site, and the CDN keeps nothing.**
 
    ```sh
    curl -fsS https://ritis.dev/api/health
+   curl -sI https://ritis.dev/api/health | grep -i '^cache-control'
    ```
 
-   The expected answer is `{"status":"ok"}`.
+   The expected answers are `{"status":"ok"}` and `cache-control: no-store`. Anything else means Hosting's own header rules reach `/api` too, and `firebase.json` needs an exclusion.
 
 2. **Logs carry their level.** The error alert selects by it.
 
    ```sh
-   gcloud logging read 'resource.type="cloud_run_revision" AND resource.labels.service_name="ritis-api"' \
+   gcloud logging read 'resource.type="cloud_run_revision" AND resource.labels.service_name="ritis-api" AND log_id("run.googleapis.com/stdout")' \
      --limit=5 --format='value(severity,jsonPayload.message)'
    ```
 
    It must print `INFO` with a message. `DEFAULT` with nothing beside it means the JSON lines are not read, and the alert on errors sees nothing.
 
-3. **A failed sweep reaches you by email.** The `sweep_failed` alert assumes that Cloud Scheduler logs a failed attempt at `ERROR`. This was not verified before deploying. Point the job at an address that answers 404, run it once, and wait for the email:
+3. **An error reaches you by email.** Write one into the service's log; it says what it is:
 
    ```sh
-   cd infra
-   gcloud scheduler jobs update http ritis-notice-sweep --location=europe-west1 \
+   printf 'header = "Authorization: Bearer %s"\n' "$(gcloud auth print-access-token)" \
+     | curl -fsS -K - -X POST https://logging.googleapis.com/v2/entries:write \
+       -H 'Content-Type: application/json' -d '{"entries": [{
+         "logName": "projects/ritis-dev/logs/alert-check", "severity": "ERROR",
+         "textPayload": "alert check: an error written by hand, nothing is wrong",
+         "resource": {"type": "cloud_run_revision", "labels": {"project_id": "ritis-dev",
+           "location": "europe-west1", "service_name": "ritis-api",
+           "configuration_name": "ritis-api", "revision_name": "alert-check"}}}]}'
+   ```
+
+   The email «ritis-api logged an error» comes within a few minutes.
+
+4. **The sweep runs, and a failed run reaches you by email.** A run that works first: Cloud Scheduler must present its token and get 200. The service is public, so the header passes through, but that is checked here, not assumed.
+
+   ```sh
+   gcloud scheduler jobs run ritis-sweep --location=europe-west1
+   gcloud logging read 'resource.type="cloud_run_revision" AND httpRequest.requestUrl:"/api/internal/sweep"' \
+     --limit=1 --format='value(httpRequest.status)'
+   ```
+
+   It must print `200`.
+
+   The `sweep_failed` alert assumes that Cloud Scheduler logs a failed attempt at `ERROR`. This was not verified before deploying. Point the job at an address that answers 404, run it, and wait for the email «sweep failed»:
+
+   ```sh
+   gcloud scheduler jobs update http ritis-sweep --location=europe-west1 \
      --uri="$(terraform output -raw api_url)/api/internal/missing"
-   gcloud scheduler jobs run ritis-notice-sweep --location=europe-west1
+   gcloud scheduler jobs run ritis-sweep --location=europe-west1
    ```
 
    Then `terraform apply -var "api_image=$(terraform output -raw api_image)"` puts the address back.
@@ -118,9 +142,14 @@ Three checks. Each one shows something the configuration alone cannot.
      --format='value(severity,jsonPayload.status)'
    ```
 
+5. **A booking end to end, on the test merchant.**
+   - Book on the site and pay with one of Flitt's test cards.
+   - The booking page shows the payment.
+   - The bot's message begins «Тестовая оплата», so a test card's payment never reads as money received.
+
 ## A new version of the API
 
-Repeat step 5. Site and API go out from the same commit.
+Merge to `main`, then `terraform apply -var "api_image=$(./push-image.sh)"`. Site and API go out from the same commit.
 
 ## Rolling back
 
@@ -140,6 +169,26 @@ A backup is restored into a new database, and the service then has to be pointed
 ## Rotating a secret
 
 1. For the bot token, revoke the old one at @BotFather first: that issues the new one. Notices that fail until step 3 wait in the store, and the sweep sends them.
-2. Add the new value as in step 4. gcloud prints its version: `Created version [2]`.
+2. Add the new value, with no line break:
+
+   ```sh
+   read -rs VALUE && : "${VALUE:?nothing was typed}"
+   printf '%s' "$VALUE" | gcloud secrets versions add telegram-bot-token --data-file=-
+   unset VALUE
+   ```
+
+   gcloud prints the new version: `Created version [2]`. For the sweep token, the `openssl` line of step 4 does it.
 3. Name that version in `terraform.tfvars`, for example `secret_versions = { telegram_bot_token = 2 }`. Then run `terraform apply -var "api_image=$(terraform output -raw api_image)"`. A new revision of the service starts with the new value, and for the sweep token Cloud Scheduler gets it in the same apply.
 4. Disable the old version: `gcloud secrets versions disable 1 --secret=telegram-bot-token`.
+
+## Going live
+
+The site takes real money once it runs on the live merchant:
+
+1. Take the live merchant's id and key from Flitt's merchant portal.
+2. Add the key as a new version of `flitt-secret-key`, as in «Rotating a secret», step 2.
+3. In `terraform.tfvars`, set `flitt_merchant_id` to the live id and `secret_versions = { flitt_secret_key = <the new version> }`. Then run `terraform apply -var "api_image=$(terraform output -raw api_image)"`.
+4. Book the cheapest format, pay with a real card, and refund it in the portal. Three things must happen:
+   - the payment arrives as a notice without «Тестовая оплата»;
+   - the refund arrives as a notice;
+   - the booking page shows both.

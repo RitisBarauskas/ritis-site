@@ -1,0 +1,17 @@
+# Pinned versions and digests stay pinned only if something moves them: a monthly pull request
+# for each, through CI like any change. Lockfiles of the site and the API are not here: their
+# updates are made on purpose, with the tests that cover them.
+version: 2
+updates:
+  - package-ecosystem: docker
+    directory: /api
+    schedule:
+      interval: monthly
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+  - package-ecosystem: terraform
+    directory: /infra
+    schedule:
+      interval: monthly

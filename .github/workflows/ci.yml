@@ -160,20 +160,35 @@ jobs:
       - name: API image builds
         run: docker build -f api/Dockerfile -t ritis-api:ci .
 
-      # Builds is not starts: the image must find its catalog and answer, as Cloud Run's
-      # startup probe will ask it to.
-      - name: API image starts and answers
+      # Builds is not starts. The image runs as on Cloud Run (K_SERVICE set: Firestore,
+      # Telegram, the sweep token and JSON logs are required), must answer the startup probe's
+      # path, and every line it logs must be JSON with a level, which the alerts select by.
+      # Nothing here reaches Firestore or Telegram: the health check touches neither.
+      - name: API image starts as on Cloud Run
         run: |
           docker run -d --name api -p 127.0.0.1:8080:8080 \
+            -e K_SERVICE=ci -e GOOGLE_CLOUD_PROJECT=demo-ci -e FIRESTORE_EMULATOR_HOST=127.0.0.1:1 \
+            -e RITIS_STORAGE=firestore -e RITIS_LOG_FORMAT=json \
             -e RITIS_FLITT_MERCHANT_ID=1549901 -e RITIS_FLITT_SECRET_KEY=test \
             -e RITIS_API_BASE_URL=https://ritis.dev -e RITIS_SITE_URL=https://ritis.dev \
+            -e RITIS_TELEGRAM_BOT_TOKEN=123:ci-token -e RITIS_TELEGRAM_CHAT_ID=1 \
+            -e RITIS_SWEEP_TOKEN=ci-sweep-token-of-thirty-two-chars-or-more \
             ritis-api:ci
+          answered=no
           for _ in $(seq 30); do
-            if curl -fs http://127.0.0.1:8080/api/health; then exit 0; fi
+            if curl -fs http://127.0.0.1:8080/api/health; then answered=yes; break; fi
             sleep 1
           done
-          docker logs api
-          exit 1
+          docker logs api > api.log 2>&1
+          cat api.log
+          test "$answered" = yes
+          python3 -c '
+          import json
+          lines = [line for line in open("api.log") if line.strip()]
+          assert lines, "the image logged nothing"
+          for line in lines:
+              assert isinstance(json.loads(line)["severity"], str), line
+          '
 
   # The one check main requires. A new job only needs adding to `needs`: any failed, cancelled
   # or skipped job turns this red.

@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import contextlib
+import socket
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from functools import partial
@@ -163,6 +165,24 @@ def test_a_key_whose_booking_is_gone_is_taken_by_the_next_booking() -> None:
     assert found.id == "b" * 32
 
 
+@pytest.fixture
+def silent_server() -> Iterator[str]:
+    """An address that takes connections and never says a word, as a hung store does."""
+    server = socket.create_server(("127.0.0.1", 0))
+    held: list[socket.socket] = []
+
+    def accept() -> None:
+        with contextlib.suppress(OSError):
+            while True:
+                held.append(server.accept()[0])
+
+    threading.Thread(target=accept, daemon=True).start()
+    yield f"127.0.0.1:{server.getsockname()[1]}"
+    server.close()
+    for connection in held:
+        connection.close()
+
+
 @pytest.mark.parametrize(
     "read",
     [
@@ -171,12 +191,17 @@ def test_a_key_whose_booking_is_gone_is_taken_by_the_next_booking() -> None:
     ],
     ids=["document", "query"],
 )
+@pytest.mark.parametrize("store", ["refusing", "silent"])
 def test_a_store_out_of_reach_is_told_within_seconds(
-    monkeypatch: pytest.MonkeyPatch, read: Callable[[FirestoreBookingRepository], object]
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
+    store: str,
+    read: Callable[[FirestoreBookingRepository], object],
 ) -> None:
-    # The real client against a port nobody listens on. Its own default would retry the read
-    # for five minutes; the site's page gives up after 20 s.
-    monkeypatch.setenv(EMULATOR, "127.0.0.1:1")
+    # The real client against a port nobody listens on, and against one that never answers.
+    # Its own default would retry the read for five minutes; the site's page gives up after 20 s.
+    address = "127.0.0.1:1" if store == "refusing" else request.getfixturevalue("silent_server")
+    monkeypatch.setenv(EMULATOR, address)
     repository = FirestoreBookingRepository(firestore.Client(project="demo-unreachable"))
     started = time.monotonic()
 

@@ -48,7 +48,8 @@ class BookingRepository(Protocol):
         ...
 
     def with_open_payments_older_than(self, cutoff: datetime, limit: int) -> list[Booking]:
-        """Up to `limit` bookings whose open payment began before `cutoff`, the oldest first."""
+        """Up to `limit` bookings whose open payment was last known open before `cutoff`
+        (Booking.payment_open_as_of), the longest unseen first."""
         ...
 
     def save(self, booking: Booking) -> None:

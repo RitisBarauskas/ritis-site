@@ -55,11 +55,13 @@ class InMemoryBookingRepository:
 
     def with_open_payments_older_than(self, cutoff: datetime, limit: int) -> list[Booking]:
         with self._lock:
-            found = sorted(
-                (b for b in self._bookings.values() if _opened_before(b, cutoff)),
-                key=lambda b: b.payment_open_since or cutoff,
-            )
-            return [copy.deepcopy(b) for b in found[:limit]]
+            due = [
+                (seen, b)
+                for b in self._bookings.values()
+                if (seen := b.payment_open_as_of) is not None and seen < cutoff
+            ]
+            due.sort(key=lambda pair: pair[0])
+            return [copy.deepcopy(b) for _, b in due[:limit]]
 
     def save(self, booking: Booking) -> None:
         with self._lock:
@@ -74,8 +76,3 @@ class InMemoryBookingRepository:
     def _find(self, matches: Callable[[Booking], bool]) -> Booking | None:
         found = next((b for b in self._bookings.values() if matches(b)), None)
         return copy.deepcopy(found) if found is not None else None
-
-
-def _opened_before(booking: Booking, cutoff: datetime) -> bool:
-    opened = booking.payment_open_since
-    return opened is not None and opened < cutoff

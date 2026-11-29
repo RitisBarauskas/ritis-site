@@ -227,8 +227,8 @@ MUTATIONS = [
     ),
     M(
         "app/confirm_payment.py",
-        "except PaymentProviderError:",
-        "except ValueError:",
+        '        except PaymentProviderError:\n            log.warning("could not re-check',
+        '        except ValueError:\n            log.warning("could not re-check',
         "test_answers_during_a_provider_outage",
     ),
     M(
@@ -487,7 +487,7 @@ MUTATIONS = [
     # Retention: the privacy policy keeps an unpaid form 30 days from the last try to pay.
     M(
         "domain/booking.py",
-        "        if self.status not in _UNPAID:\n            return None\n",
+        "        if any(a.charged is not None or a.refunded is not None for a in self.attempts):\n            return None\n",
         "",
         "test_a_booking_that_took_money_is_kept",
     ),
@@ -548,8 +548,8 @@ MUTATIONS = [
     ),
     M(
         "app/sweep.py",
-        "            if self._deliver_notices.deliver(booking).unsent_notices:\n                return False",
-        "            if self._deliver_notices.deliver(booking).unsent_notices:\n                continue",
+        "            if any(n in delivered.unsent_notices for n in booking.unsent_notices):\n                return False",
+        "            if any(n in delivered.unsent_notices for n in booking.unsent_notices):\n                continue",
         "test_a_messenger_that_refuses_is_asked_once_per_run",
     ),
     M(
@@ -772,8 +772,8 @@ MUTATIONS = [
         '_BOT_TOKEN = re.compile(r".+")',
         "test_a_secret_that_is_not_one_clean_token_stops_the_start",
     ),
-    # Round 2: open payments found before retention, the sweep's budget, bounded reads,
-    # refunds of any size, test payments marked, secrets never echoed.
+    # Open payments found before the retention, the sweep's budget, bounded reads, refunds of
+    # any size, test payments marked, secrets never echoed.
     M(
         "settings.py",
         'extra="forbid", hide_input_in_errors=True',
@@ -794,20 +794,20 @@ MUTATIONS = [
     ),
     M(
         "domain/booking.py",
-        "            return attempt.created_at\n        return None",
-        "            return None\n        return None",
+        "        if attempt is None:\n            return None\n        return attempt.checked_at or attempt.created_at",
+        "        return None",
         "test_an_open_payment_counts_from_its_try_until_it_is_settled",
     ),
     M(
         "app/sweep.py",
-        "cutoff = started - self._checkout_lifetime",
-        "cutoff = started + self._checkout_lifetime",
+        "            started - self._checkout_lifetime, self.BATCH",
+        "            started + self._checkout_lifetime, self.BATCH",
         "test_a_checkout_within_its_lifetime_is_left_to_its_notice",
     ),
     M(
         "app/sweep.py",
-        "        for booking in self._repository.with_open_payments_older_than(cutoff, self.BATCH):\n            if self._clock() >= until:",
-        "        for booking in self._repository.with_open_payments_older_than(cutoff, self.BATCH):\n            if False:",
+        "        for booking in due:\n            if self._clock() >= until:",
+        "        for booking in due:\n            if False:",
         "test_payments_past_the_budget_are_read_by_the_next_run",
     ),
     M(
@@ -824,21 +824,21 @@ MUTATIONS = [
     ),
     M(
         "app/sweep.py",
-        "self._confirm_payment.reread(booking.id)",
-        "pass",
+        "                self._confirm_payment.reconcile(booking.id)",
+        "                pass",
         "test_a_payment_nobody_told_us_about_is_found_and_announced",
     ),
     M(
         "adapters/firestore.py",
-        '"payment_open_since": booking.payment_open_since,',
-        '"payment_open_since": None,',
+        '"payment_open_as_of": booking.payment_open_as_of,',
+        '"payment_open_as_of": None,',
         "test_finds_open_payments_older_than_a_cutoff_the_oldest_first and firestore",
         marks="firestore",
     ),
     M(
         "adapters/memory.py",
-        "key=lambda b: b.payment_open_since or cutoff,",
-        "key=lambda b: b.id,",
+        "due.sort(key=lambda pair: pair[0])",
+        "due.sort(key=lambda pair: pair[1].id)",
         "test_finds_open_payments_older_than_a_cutoff_the_oldest_first and memory",
     ),
     M(
@@ -857,15 +857,115 @@ MUTATIONS = [
     ),
     M(
         "adapters/telegram.py",
-        'return f"{TEST_PAYMENTS}\\n{text}" if self._test_payments else text',
-        "return text",
-        "test_while_payments_are_tests_every_message_says_so",
+        "test = attempt is not None and attempt.provider == self._test_provider",
+        "test = False",
+        "test_a_payment_through_the_test_provider_says_so",
     ),
     M(
         "main.py",
-        "test_payments=settings.flitt_merchant_id == TEST_MERCHANT_ID,",
-        "test_payments=False,",
-        "test_notices_say_when_payments_go_through_the_test_merchant",
+        "test_provider=TEST_PROVIDER,",
+        "test_provider=None,",
+        "test_notices_say_when_a_booking_was_paid_through_the_test_merchant",
+    ),
+    # A sweep no single booking can jam, its queue moving on; retention by money; the test
+    # merchant as a provider of its own.
+    M(
+        "app/confirm_payment.py",
+        "        except OrderNotFoundError:\n            return self._record(",
+        "        except KeyError:\n            return self._record(",
+        "test_an_order_the_provider_lost_goes_to_a_human",
+    ),
+    M(
+        "app/confirm_payment.py",
+        "booking, lambda b: b.apply_report(order_id, report, self._clock()) or looked_at(b)",
+        "booking, lambda b: b.apply_report(order_id, report, self._clock())",
+        "test_orders_the_provider_keeps_open_go_to_the_back_of_the_queue",
+    ),
+    M(
+        "app/confirm_payment.py",
+        "            self._record(booking, looked_at)\n            raise",
+        "            raise",
+        "test_one_order_the_provider_cannot_answer_for_does_not_stop_the_run",
+    ),
+    M(
+        "app/confirm_payment.py",
+        "        if not self._holds(attempt):\n            return self._record(booking, looked_at)\n",
+        "",
+        "test_an_order_of_another_provider_is_only_put_back_in_the_queue",
+    ),
+    M(
+        "app/sweep.py",
+        "                if in_a_row >= self.PROVIDER_DOWN_AFTER:\n                    break",
+        "                if False:\n                    break",
+        "test_a_provider_that_is_down_is_asked_a_few_times_and_notices_still_go_out",
+    ),
+    M(
+        "app/sweep.py",
+        "                    break\n                continue\n",
+        "                    break\n                return False\n",
+        "test_one_order_the_provider_cannot_answer_for_does_not_stop_the_run",
+    ),
+    M(
+        "app/sweep.py",
+        "        notices_sent = self._send_notices(until=started + self.BUDGET)\n        return payments_read and notices_sent",
+        "        return payments_read and self._send_notices(until=started + self.BUDGET)",
+        "test_a_provider_that_is_down_is_asked_a_few_times_and_notices_still_go_out",
+    ),
+    M(
+        "app/sweep.py",
+        "until=started + self.BUDGET / 2",
+        "until=started + self.BUDGET",
+        "test_payments_past_the_budget_are_read_by_the_next_run",
+    ),
+    M(
+        "app/sweep.py",
+        "            except (ConcurrentModificationError, BookingNotFoundError):\n                continue",
+        "            except ZeroDivisionError:\n                continue",
+        "test_a_booking_that_keeps_changing or test_a_booking_the_retention_deleted",
+    ),
+    M(
+        "app/sweep.py",
+        "            if any(n in delivered.unsent_notices for n in booking.unsent_notices):",
+        "            if delivered.unsent_notices:",
+        "test_a_notice_recorded_meanwhile_by_another_path_is_no_failure",
+    ),
+    M(
+        "app/sweep.py",
+        'log.warning("sweep out of time with open payments left to read")',
+        "pass",
+        "test_a_run_out_of_time_says_so",
+    ),
+    M(
+        "domain/booking.py",
+        "        attempt.checked_at = now\n        return True",
+        "        return True",
+        "test_a_look_that_found_no_outcome_moves_the_open_payment_on",
+    ),
+    M(
+        "domain/booking.py",
+        'self._flag(f"order {order_id}: unknown to the provider")',
+        "pass",
+        "test_an_order_the_provider_lost_is_flagged",
+    ),
+    M(
+        "adapters/firestore.py",
+        '"checked_at": attempt.checked_at,',
+        '"checked_at": None,',
+        "test_reads_back_what_was_stored and firestore",
+        marks="firestore",
+    ),
+    M(
+        "adapters/firestore.py",
+        "_READ_TIMEOUT = 5.0",
+        "_READ_TIMEOUT = None",
+        "test_a_store_out_of_reach_is_told_within_seconds and silent",
+        marks="firestore",
+    ),
+    M(
+        "adapters/flitt/provider.py",
+        "name=TEST_PROVIDER if merchant_id == TEST_MERCHANT_ID else PROVIDER",
+        "name=PROVIDER",
+        "test_the_test_merchant_is_a_provider_of_its_own",
     ),
 ]
 

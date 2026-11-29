@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from ritis_api.adapters.firestore import FirestoreBookingRepository
-from ritis_api.adapters.flitt import TEST_MERCHANT_ID
+from ritis_api.adapters.flitt import PROVIDER, TEST_PROVIDER
 from ritis_api.adapters.flitt.signature import FlittSigner
 from ritis_api.adapters.memory import InMemoryBookingRepository
 from ritis_api.adapters.telegram import TEST_PAYMENTS, TelegramNotifier
@@ -271,23 +271,24 @@ def test_on_cloud_run_uvicorn_logs_as_json_too(capsys: pytest.CaptureFixture[str
     assert out.err == ""
 
 
-@pytest.mark.parametrize(("merchant_id", "marked"), [(TEST_MERCHANT_ID, True), (1234567, False)])
-def test_notices_say_when_payments_go_through_the_test_merchant(
-    merchant_id: int, marked: bool
+@pytest.mark.parametrize(("provider", "marked"), [(TEST_PROVIDER, True), (PROVIDER, False)])
+def test_notices_say_when_a_booking_was_paid_through_the_test_merchant(
+    provider: str, marked: bool
 ) -> None:
+    # Whatever the site runs on when the message goes out: a notice left from before going
+    # live keeps its mark.
     texts: list[str] = []
 
     def bot_api(request: httpx.Request) -> httpx.Response:
         texts.append(json.loads(request.content)["text"])
         return httpx.Response(200, json={"ok": True})
 
-    configured = settings(
-        flitt_merchant_id=merchant_id,
-        telegram_bot_token="123:token-of-the-bot",
-        telegram_chat_id=42,
-    )
+    configured = settings(telegram_bot_token="123:token-of-the-bot", telegram_chat_id=42)
     notifier = _notifier(configured, httpx.Client(transport=httpx.MockTransport(bot_api)))
+    paid = booking()
+    assert paid.current_attempt is not None
+    paid.current_attempt.provider = provider
 
-    notifier.send(OwnerNotice(NoticeKind.PAID, NOW), booking())
+    notifier.send(OwnerNotice(NoticeKind.PAID, NOW), paid)
 
     assert texts[0].startswith(TEST_PAYMENTS) is marked

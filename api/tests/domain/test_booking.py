@@ -317,15 +317,15 @@ def test_a_partial_refund_leaves_a_notice_each_time_more_goes_back() -> None:
 
 def test_an_open_payment_counts_from_its_try_until_it_is_settled() -> None:
     booking = new_booking()
-    assert booking.payment_open_since is None, "no checkout yet: nothing to pay through"
+    assert booking.payment_open_as_of is None, "no checkout yet: nothing to pay through"
 
     booking = with_checkout(booking, O1)
     attempt = booking.current_attempt
     assert attempt is not None
-    assert booking.payment_open_since == attempt.created_at
+    assert booking.payment_open_as_of == attempt.created_at
 
     booking.apply_report(O1, charged(), NOW)
-    assert booking.payment_open_since is None
+    assert booking.payment_open_as_of is None
 
 
 def test_each_new_problem_leaves_a_notice_with_its_reason() -> None:
@@ -382,3 +382,32 @@ def test_a_paid_booking_refunded_later_leaves_both_notices() -> None:
     booking.apply_report(O1, charged(refunded=PRICE), NOW)
 
     assert [n.kind for n in booking.unsent_notices] == [NoticeKind.PAID, NoticeKind.REFUNDED]
+
+
+def test_a_look_that_found_no_outcome_moves_the_open_payment_on() -> None:
+    booking = with_checkout(new_booking(), O1)
+    later = NOW + timedelta(hours=2)
+
+    assert booking.looked_at_open_payment(O1, later) is True
+    assert booking.payment_open_as_of == later
+    assert booking.looked_at_open_payment(OrderId("not-the-open-one"), later) is False
+
+
+def test_an_order_the_provider_lost_is_flagged_and_still_kept_only_thirty_days() -> None:
+    booking = with_checkout(new_booking(), O1)
+
+    assert booking.report_order_lost(O1, NOW) is True
+
+    assert booking.status is BookingStatus.NEEDS_REVIEW
+    assert [n.kind for n in booking.unsent_notices] == [NoticeKind.NEEDS_REVIEW]
+    assert booking.payment_open_as_of is None, "out of the sweep's queue"
+    assert booking.discard_after is not None, "no money moved: the privacy policy's 30 days"
+
+
+def test_once_money_moved_the_booking_is_kept_whatever_its_status() -> None:
+    refunded_unpaid = with_checkout(new_booking(), O1)
+    refunded_unpaid.apply_report(O1, charged(refunded=PRICE), NOW)
+    flagged = flagged_booking()
+
+    assert refunded_unpaid.discard_after is None
+    assert flagged.discard_after is None

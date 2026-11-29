@@ -12,7 +12,7 @@ from fastapi import FastAPI
 from google.cloud import firestore
 
 from ritis_api.adapters.firestore import FirestoreBookingRepository
-from ritis_api.adapters.flitt import TEST_MERCHANT_ID, FlittNotifications, FlittPaymentProvider
+from ritis_api.adapters.flitt import TEST_PROVIDER, FlittNotifications, FlittPaymentProvider
 from ritis_api.adapters.log_notifier import LoggingNotifier
 from ritis_api.adapters.memory import InMemoryBookingRepository
 from ritis_api.adapters.telegram import TelegramNotifier
@@ -139,5 +139,5 @@ def _notifier(settings: Settings, http: httpx.Client) -> Notifier:
         http,
         token=settings.telegram_bot_token.get_secret_value(),
         chat_id=settings.telegram_chat_id,
-        test_payments=settings.flitt_merchant_id == TEST_MERCHANT_ID,
+        test_provider=TEST_PROVIDER,
     )

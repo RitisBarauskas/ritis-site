@@ -146,8 +146,8 @@ class FirestoreBookingRepository:
         # A range and an order on one field: its single-field index serves both. A booking with
         # no open payment holds null there, which a range on timestamps never matches.
         query = (
-            self._bookings.where(filter=firestore.FieldFilter("payment_open_since", "<", cutoff))
-            .order_by("payment_open_since")
+            self._bookings.where(filter=firestore.FieldFilter("payment_open_as_of", "<", cutoff))
+            .order_by("payment_open_as_of")
             .limit(limit)
         )
         with _translated():
@@ -238,7 +238,7 @@ def _encode(booking: Booking, *, version: int) -> dict[str, Any]:
         "unsent_notices": [_encode_notice(n) for n in booking.unsent_notices],
         # For with_unsent_notices: an equality filter on a scalar needs no composite index.
         "has_unsent_notices": bool(booking.unsent_notices),
-        "payment_open_since": booking.payment_open_since,
+        "payment_open_as_of": booking.payment_open_as_of,
         "version": version,
         "expire_at": booking.discard_after,
     }
@@ -288,6 +288,7 @@ def _encode_attempt(attempt: PaymentAttempt) -> dict[str, Any]:
         "refunded": _encode_money_or_none(attempt.refunded),
         "checkout_url": attempt.checkout_url,
         "provider_payment_id": attempt.provider_payment_id,
+        "checked_at": attempt.checked_at,
     }
 
 
@@ -302,6 +303,7 @@ def _decode_attempt(data: dict[str, Any]) -> PaymentAttempt:
         refunded=_decode_money_or_none(data["refunded"]),
         checkout_url=data["checkout_url"],
         provider_payment_id=data["provider_payment_id"],
+        checked_at=_utc_or_none(data["checked_at"]),
     )
 
 

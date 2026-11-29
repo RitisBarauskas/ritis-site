@@ -49,7 +49,7 @@ class Settings(BaseSettings):
     # The owner hears about payments and flags from the site's bot; without these, the log.
     telegram_bot_token: SecretStr | None = None
     telegram_chat_id: int | None = None
-    # What Cloud Scheduler presents to sweep undelivered notices; without it there is no sweep.
+    # What Cloud Scheduler presents to run the sweep (app/sweep.py); without it there is none.
     sweep_token: SecretStr | None = Field(default=None, min_length=32)
 
     @field_validator("flitt_secret_key", "telegram_bot_token", "sweep_token")

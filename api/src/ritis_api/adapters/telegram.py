@@ -17,19 +17,19 @@ from ritis_api.ports.notifications import NotifierError
 
 TELEGRAM_API = "https://api.telegram.org"
 _MESSAGE_LIMIT = 4096  # Telegram's limit for one text message
-TEST_PAYMENTS = "Тестовая оплата: мерчант Flitt тестовый, деньги не списаны"
+TEST_PAYMENTS = "Тестовая оплата: деньги не списаны"
 
 
 class TelegramNotifier:
     def __init__(
-        self, http: httpx.Client, *, token: str, chat_id: int, test_payments: bool = False
+        self, http: httpx.Client, *, token: str, chat_id: int, test_provider: str | None = None
     ) -> None:
         self._http = http
         self._url = f"{TELEGRAM_API}/bot{token}/sendMessage"
         self._chat_id = chat_id
-        # While payments go through a test merchant, a test card's "paid" must never read as
-        # money received.
-        self._test_payments = test_payments
+        # A booking paid through this provider took no money: its "paid" must never read as
+        # money received, whatever the site is configured with when the message goes out.
+        self._test_provider = test_provider
 
     def send(self, notice: OwnerNotice, booking: Booking) -> None:
         # Plain text, no parse mode: a customer's name cannot turn into markup or a link.
@@ -47,7 +47,9 @@ class TelegramNotifier:
 
     def _text(self, notice: OwnerNotice, booking: Booking) -> str:
         text = message(notice, booking)
-        return f"{TEST_PAYMENTS}\n{text}" if self._test_payments else text
+        attempt = booking.current_attempt
+        test = attempt is not None and attempt.provider == self._test_provider
+        return f"{TEST_PAYMENTS}\n{text}" if test else text
 
 
 def message(notice: OwnerNotice, booking: Booking) -> str:

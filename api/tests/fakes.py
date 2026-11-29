@@ -57,6 +57,8 @@ class FakeProvider:
         # The next order is created, but its reply never reaches us (a timeout after the fact).
         self.lose_next_reply = False
         self.report_error: PaymentProviderError | None = None
+        # Errors for one order only: the provider answers, but nothing usable about it.
+        self.failing: dict[OrderId, PaymentProviderError] = {}
         self.report_calls = 0
         self._prices: dict[OrderId, Money] = {}
         self._reports: dict[OrderId, PaymentReport] = {}
@@ -81,6 +83,8 @@ class FakeProvider:
         self.report_calls += 1
         if self.report_error is not None:
             raise self.report_error
+        if order_id in self.failing:
+            raise self.failing[order_id]
         if order_id not in self._reports:
             raise OrderNotFoundError(order_id)
         return self._reports[order_id]
@@ -99,6 +103,10 @@ class FakeProvider:
     def expire(self, order_id: OrderId) -> None:
         self._still_open(order_id)
         self._reports[order_id] = NotCharged(Outcome.EXPIRED)
+
+    def lose(self, order_id: OrderId) -> None:
+        """The provider no longer knows the order: another merchant now, or its data reset."""
+        del self._reports[order_id]
 
     def _still_open(self, order_id: OrderId) -> None:
         # The port's contract: one checkout is one try, a settled order never changes outcome.

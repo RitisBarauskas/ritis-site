@@ -95,19 +95,20 @@ def test_a_refund_names_the_booking_and_the_customer() -> None:
     assert texts == [f"Возврат по брони {'a' * 32}\nstart\nAnna <b> — @anna"]
 
 
-def test_while_payments_are_tests_every_message_says_so() -> None:
+def test_a_payment_through_the_test_provider_says_so() -> None:
     texts: list[str] = []
 
     def bot_api(request: httpx.Request) -> httpx.Response:
         texts.append(json.loads(request.content)["text"])
         return httpx.Response(200, json={"ok": True})
 
+    # The booking's payment went through "fake"; only that provider is named as a test one.
     client = httpx.Client(transport=httpx.MockTransport(bot_api))
-    testing = TelegramNotifier(client, token=TOKEN, chat_id=42, test_payments=True)
-    live = TelegramNotifier(client, token=TOKEN, chat_id=42)
+    marking = TelegramNotifier(client, token=TOKEN, chat_id=42, test_provider="fake")
+    other = TelegramNotifier(client, token=TOKEN, chat_id=42, test_provider="flitt-test")
 
-    testing.send(PAID, customer_booking())
-    live.send(PAID, customer_booking())
+    marking.send(PAID, customer_booking())
+    other.send(PAID, customer_booking())
 
     assert texts[0] == f"{TEST_PAYMENTS}\n{texts[1]}"
     assert not texts[1].startswith(TEST_PAYMENTS)

@@ -46,6 +46,7 @@ def lived_through_everything() -> Booking:
             status=AttemptStatus.DECLINED,
             checkout_url="https://pay.example/order-1",
             provider_payment_id="p-1",
+            checked_at=NOW + timedelta(minutes=1, microseconds=111111),
         ),
         PaymentAttempt(
             order_id=OrderId("order-2"),
@@ -154,3 +155,22 @@ def test_finds_open_payments_older_than_a_cutoff_the_oldest_first(
 
     assert [b.id for b in found] == ["2" * 32, "1" * 32]
     assert [b.id for b in first] == ["2" * 32]
+
+
+def test_a_payment_looked_at_since_waits_behind_the_others(
+    repository: BookingRepository,
+) -> None:
+    for n in (1, 2):
+        opened = booking(booking_id=str(n) * 32, key=f"key-000000000000000{n}")
+        attempt = opened.current_attempt
+        assert attempt is not None
+        attempt.created_at = NOW - timedelta(minutes=40 - n)
+        opened.attach_checkout(attempt.order_id, f"https://pay.example/{n}", f"payment-{n}")
+        repository.add(opened)
+    looked = repository.get(BookingId("1" * 32))
+    looked.looked_at_open_payment(OrderId("order-1"), NOW - timedelta(minutes=20))
+    repository.save(looked)
+
+    found = repository.with_open_payments_older_than(NOW - timedelta(minutes=15), limit=10)
+
+    assert [b.id for b in found] == ["2" * 32, "1" * 32]

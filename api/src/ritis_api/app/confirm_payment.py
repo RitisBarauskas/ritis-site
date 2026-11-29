@@ -8,14 +8,15 @@ from __future__ import annotations
 
 import logging
 import threading
+from collections.abc import Callable
 from datetime import datetime, timedelta
 
 from ritis_api.app.deliver_notices import DeliverNotices
 from ritis_api.app.runtime import Clock
-from ritis_api.domain.booking import Booking, BookingStatus
+from ritis_api.domain.booking import Booking
 from ritis_api.domain.identifiers import BookingId, OrderId
 from ritis_api.domain.payment import PaymentAttempt
-from ritis_api.ports.payments import PaymentProvider, PaymentProviderError
+from ritis_api.ports.payments import OrderNotFoundError, PaymentProvider, PaymentProviderError
 from ritis_api.ports.storage import BookingRepository, ConcurrentModificationError
 
 log = logging.getLogger(__name__)
@@ -72,13 +73,39 @@ class ConfirmPayment:
             log.warning("could not re-check the payment of booking %s", booking_id, exc_info=True)
             return booking
 
+    def reconcile(self, booking_id: BookingId) -> Booking:
+        """For the sweep: read an open payment whose checkout has outlived its lifetime.
+
+        An order still open, or one the provider could not be asked about, is marked as looked
+        at, so later runs take the others first. An order the provider does not know is flagged
+        for a human. Raises PaymentProviderError, once the mark is stored, when the provider
+        failed.
+        """
+        booking = self._repository.get(booking_id)
+        attempt = booking.open_attempt
+        if attempt is None:
+            return booking
+        order_id = attempt.order_id
+
+        def looked_at(b: Booking) -> bool:
+            return b.looked_at_open_payment(order_id, self._clock())
+
+        if not self._holds(attempt):
+            return self._record(booking, looked_at)
+        try:
+            report = self._provider.report(order_id)
+        except OrderNotFoundError:
+            return self._record(booking, lambda b: b.report_order_lost(order_id, self._clock()))
+        except PaymentProviderError:
+            self._record(booking, looked_at)
+            raise
+        return self._record(
+            booking, lambda b: b.apply_report(order_id, report, self._clock()) or looked_at(b)
+        )
+
     def _open_attempt(self, booking: Booking) -> PaymentAttempt | None:
-        attempt = booking.current_attempt
-        if booking.status is BookingStatus.AWAITING_PAYMENT and (
-            attempt and attempt.is_open and self._holds(attempt)
-        ):
-            return attempt
-        return None
+        attempt = booking.open_attempt
+        return attempt if attempt and self._holds(attempt) else None
 
     def _holds(self, attempt: PaymentAttempt) -> bool:
         """Only the provider that holds an order may settle it."""
@@ -86,13 +113,16 @@ class ConfirmPayment:
 
     def _settle(self, booking: Booking, order_id: OrderId) -> Booking:
         report = self._provider.report(order_id)
+        return self._record(booking, lambda b: b.apply_report(order_id, report, self._clock()))
+
+    def _record(self, booking: Booking, change: Callable[[Booking], bool]) -> Booking:
         for _ in range(self._SAVE_ATTEMPTS):
-            if not booking.apply_report(order_id, report, self._clock()):
+            if not change(booking):
                 return booking
             try:
                 self._repository.save(booking)
             except ConcurrentModificationError:
-                # Someone else changed the booking; apply the same report to their version.
+                # Someone else changed the booking; make the same change to their version.
                 booking = self._repository.get(booking.id)
                 continue
             # The change and its notices are stored together; delivery comes after.

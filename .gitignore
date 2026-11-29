@@ -36,6 +36,9 @@ infra/.terraform/
 infra/*.tfstate
 infra/*.tfstate.*
 infra/*.tfvars
+# A saved plan holds the sweep token in clear text; a crash log may too.
+infra/*.tfplan
+infra/crash.log
 infra/.terraform.lock.hcl.bak
 
 # local-only: the design prototype is not part of the repository

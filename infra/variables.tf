@@ -55,13 +55,14 @@ variable "alert_email" {
 }
 
 variable "secret_versions" {
+  # All three, always: a default would quietly bring one back to version 1 when another is
+  # raised, after the old one was disabled.
   description = "The version of each secret the API runs with; raised after adding a version."
   type = object({
-    flitt_secret_key   = optional(number, 1)
-    telegram_bot_token = optional(number, 1)
-    sweep_token        = optional(number, 1)
+    flitt_secret_key   = number
+    telegram_bot_token = number
+    sweep_token        = number
   })
-  default = {}
 }
 
 variable "alert_requests_per_second" {

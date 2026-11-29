@@ -4,10 +4,11 @@ Everything the API needs on Google Cloud, in project `ritis-dev` (`europe-west1`
 
 - Firestore: TTL on `expire_at`, 7 days of point-in-time recovery, a daily backup kept 7 days.
 - Artifact Registry.
-- The `ritis-api` Cloud Run service with its own service account: at most 3 instances of 20 requests each, every request cut at 60 s.
+- The `ritis-api` Cloud Run service with its own service account: at most 3 instances of 20 requests each, every request cut at 60 s. That bounds how many requests run at once, not what a flood costs: see «If the traffic alert comes».
 - Secrets in Secret Manager.
 - The sweep in Cloud Scheduler, every ten minutes: payments nobody told the API about, then the owner's notices a down messenger left.
 - Email alerts: any error the API logs, a failed sweep, traffic far above normal. The monthly budget also writes to the same address.
+- Firestore security rules that let no client in: only the API's service account reaches the bookings.
 
 Firebase Hosting forwards `/api/**` to the service (`firebase.json`).
 
@@ -46,6 +47,8 @@ terraform init
    telegram_chat_id  = …        # from step 1
    alert_email       = "…"      # where alerts go
    flitt_merchant_id = 1549901  # Flitt's test merchant, until «Going live»
+   # The version of each secret the service runs with: all three, always (step 4 makes the 1s).
+   secret_versions = { flitt_secret_key = 1, telegram_bot_token = 1, sweep_token = 1 }
    ```
 
 3. **The registry and the secrets, still empty**, so that an image and values can be put there. Terraform asks for every variable even for a targeted apply. The service is not made yet, so any digest does here:
@@ -60,6 +63,7 @@ terraform init
 4. **The secret values**, with no line break at the end. `printf` is part of the shell, so the values never appear in a command line. OpenSSL on Windows ends its output with `\r\n`, so both are cut:
 
    ```sh
+   : "${TELEGRAM_TOKEN:?read it as in step 1}"
    printf '%s' "$TELEGRAM_TOKEN" | gcloud secrets versions add telegram-bot-token --data-file=-
    read -rs FLITT_KEY         # the Flitt merchant key ("test" for the test merchant)
    printf '%s' "$FLITT_KEY" | gcloud secrets versions add flitt-secret-key --data-file=-
@@ -67,26 +71,28 @@ terraform init
    unset TELEGRAM_TOKEN FLITT_KEY
    ```
 
-5. **The image, then everything else.** `push-image.sh` builds the image from a clean checkout of `origin/main`, never from the working copy, and prints its reference by digest:
+5. **The image, then everything else.** Deploy from `main` as it is on GitHub, never from a working copy: the image, the Terraform files and the site then all come from one reviewed commit. `push-image.sh` builds the image from a clean checkout of `origin/main` and prints its reference by digest:
 
    ```sh
+   git switch main && git pull --ff-only
+   test -z "$(git status --porcelain)" || { echo "commit or drop local changes first"; exit 1; }
    gcloud auth configure-docker europe-west1-docker.pkg.dev
    terraform apply -var "api_image=$(./push-image.sh)"
    ```
 
    A first apply that fails on the service's start can be IAM still spreading the access just granted to its secrets. Run the same apply again.
 
-6. **The site**, so that Hosting forwards `/api/**`. From the repository root: `npx firebase-tools deploy --only hosting --project ritis-dev`. Its predeploy checks, tests and builds the site.
+6. **The site**, so that Hosting forwards `/api/**`. From the repository root, still on that clean `main`: `npx firebase-tools deploy --only hosting --project ritis-dev`. Its predeploy checks, tests and builds the site.
 
 ## After the first apply
 
-Five checks, run from `infra/`. Each one shows something the configuration alone cannot.
+Seven checks, run from `infra/`. Each one shows something the configuration alone cannot.
 
 1. **The API answers through the site, and the CDN keeps nothing.**
 
    ```sh
    curl -fsS https://ritis.dev/api/health
-   curl -sI https://ritis.dev/api/health | grep -i '^cache-control'
+   curl -sS -o /dev/null -D - https://ritis.dev/api/health | grep -i '^cache-control'
    ```
 
    The expected answers are `{"status":"ok"}` and `cache-control: no-store`. Anything else means Hosting's own header rules reach `/api` too, and `firebase.json` needs an exclusion.
@@ -119,8 +125,9 @@ Five checks, run from `infra/`. Each one shows something the configuration alone
 
    ```sh
    gcloud scheduler jobs run ritis-sweep --location=europe-west1
+   sleep 30
    gcloud logging read 'resource.type="cloud_run_revision" AND httpRequest.requestUrl:"/api/internal/sweep"' \
-     --limit=1 --format='value(httpRequest.status)'
+     --freshness=5m --limit=1 --format='value(httpRequest.status)'
    ```
 
    It must print `200`.
@@ -142,14 +149,57 @@ Five checks, run from `infra/`. Each one shows something the configuration alone
      --format='value(severity,jsonPayload.status)'
    ```
 
-5. **A booking end to end, on the test merchant.**
+5. **Traffic far above normal reaches you by email.** For ten minutes, make the bar low, send a request a second, and wait for the email «ritis-api traffic far above normal»:
+
+   ```sh
+   terraform apply -var "api_image=$(terraform output -raw api_image)" -var alert_requests_per_second=0.2
+   for _ in $(seq 420); do curl -s -o /dev/null https://ritis.dev/api/health; sleep 1; done
+   terraform apply -var "api_image=$(terraform output -raw api_image)"
+   ```
+
+6. **No client gets into Firestore.** Without credentials, the bookings must be refused:
+
+   ```sh
+   curl -s -o /dev/null -w '%{http_code}\n' \
+     'https://firestore.googleapis.com/v1/projects/ritis-dev/databases/(default)/documents/bookings'
+   ```
+
+   It must print `403`.
+
+7. **A booking end to end, on the test merchant.**
    - Book on the site and pay with one of Flitt's test cards.
    - The booking page shows the payment.
    - The bot's message begins «Тестовая оплата», so a test card's payment never reads as money received.
 
+## If the traffic alert comes
+
+A flood costs money while it lasts: every request is billed, and each reads Firestore. Three instances can serve something like a thousand requests a second. At that rate the bill is in the tens of dollars a day, an estimate, not a measurement. Look at what is coming in first:
+
+```sh
+gcloud logging read 'resource.type="cloud_run_revision" AND log_id("run.googleapis.com/requests")' \
+  --freshness=10m --limit=20 --format='value(httpRequest.requestMethod,httpRequest.requestUrl,httpRequest.remoteIp)'
+```
+
+Then, if it is a flood, the levers, gentlest first:
+
+1. **One instance instead of three:** a third of the cost, and the site still answers.
+
+   ```sh
+   gcloud run services update ritis-api --region=europe-west1 --max-instances=1
+   ```
+
+2. **The API closed to everyone.** Flitt repeats its notifications for a day, and the sweep reads the rest afterwards, so no payment is lost.
+
+   ```sh
+   gcloud run services remove-iam-policy-binding ritis-api --region=europe-west1 \
+     --member=allUsers --role=roles/run.invoker
+   ```
+
+Both are undone by the next `terraform apply`, which puts back what `main.tf` says.
+
 ## A new version of the API
 
-Merge to `main`, then `terraform apply -var "api_image=$(./push-image.sh)"`. Site and API go out from the same commit.
+Merge to `main`, then steps 5 and 6 of «First time»: the image, the Terraform files and the site go out from the same commit.
 
 ## Rolling back
 
@@ -178,7 +228,7 @@ A backup is restored into a new database, and the service then has to be pointed
    ```
 
    gcloud prints the new version: `Created version [2]`. For the sweep token, the `openssl` line of step 4 does it.
-3. Name that version in `terraform.tfvars`, for example `secret_versions = { telegram_bot_token = 2 }`. Then run `terraform apply -var "api_image=$(terraform output -raw api_image)"`. A new revision of the service starts with the new value, and for the sweep token Cloud Scheduler gets it in the same apply.
+3. Raise that one number in `secret_versions` in `terraform.tfvars`, keeping the other two as they are: for example `secret_versions = { flitt_secret_key = 1, telegram_bot_token = 2, sweep_token = 1 }`. Then run `terraform apply -var "api_image=$(terraform output -raw api_image)"`. A new revision of the service starts with the new value, and for the sweep token Cloud Scheduler gets it in the same apply.
 4. Disable the old version: `gcloud secrets versions disable 1 --secret=telegram-bot-token`.
 
 ## Going live
@@ -187,8 +237,15 @@ The site takes real money once it runs on the live merchant:
 
 1. Take the live merchant's id and key from Flitt's merchant portal.
 2. Add the key as a new version of `flitt-secret-key`, as in «Rotating a secret», step 2.
-3. In `terraform.tfvars`, set `flitt_merchant_id` to the live id and `secret_versions = { flitt_secret_key = <the new version> }`. Then run `terraform apply -var "api_image=$(terraform output -raw api_image)"`.
+3. In `terraform.tfvars`, set `flitt_merchant_id` to the live id and raise `flitt_secret_key` in `secret_versions` to the new version. Then run `terraform apply -var "api_image=$(terraform output -raw api_image)"`.
 4. Book the cheapest format, pay with a real card, and refund it in the portal. Three things must happen:
    - the payment arrives as a notice without «Тестовая оплата»;
    - the refund arrives as a notice;
    - the booking page shows both.
+
+Bookings made before the switch keep the name of the test merchant as their provider (`flitt-test`):
+- their notices keep «Тестовая оплата», whenever they go out;
+- the live key never reads their orders;
+- a test checkout still open after the switch is left as it is, and the retention deletes it like any unpaid one.
+
+Test bookings that were paid stay in Firestore, told apart by that name. Delete them in the Firestore console if they are not wanted.

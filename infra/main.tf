@@ -4,6 +4,7 @@ locals {
     "billingbudgets.googleapis.com",
     "cloudresourcemanager.googleapis.com",
     "cloudscheduler.googleapis.com",
+    "firebaserules.googleapis.com",
     "firestore.googleapis.com",
     "iam.googleapis.com",
     "logging.googleapis.com",
@@ -87,6 +88,34 @@ resource "google_firestore_field" "expire_at" {
   ttl_config {}
   # Never queried: no index, so no index writes to pay for.
   index_config {}
+}
+
+# Only the API reaches the bookings, through its service account, which security rules do not
+# apply to. Nothing else may, whatever a new database would allow by default: these rules say so
+# rather than leave it to the default.
+resource "google_firebaserules_ruleset" "firestore" {
+  source {
+    files {
+      name    = "firestore.rules"
+      content = <<-RULES
+        rules_version = '2';
+        service cloud.firestore {
+          match /databases/{database}/documents {
+            match /{document=**} {
+              allow read, write: if false;
+            }
+          }
+        }
+      RULES
+    }
+  }
+
+  depends_on = [google_firestore_database.default, google_project_service.this]
+}
+
+resource "google_firebaserules_release" "firestore" {
+  name         = "cloud.firestore"
+  ruleset_name = "projects/${var.project_id}/rulesets/${google_firebaserules_ruleset.firestore.name}"
 }
 
 # --- secrets --------------------------------------------------------------------------------
@@ -230,7 +259,7 @@ resource "google_cloud_run_v2_service_iam_member" "public" {
   member   = "allUsers"
 }
 
-# --- the notice sweep -----------------------------------------------------------------------
+# --- the sweep ------------------------------------------------------------------------------
 
 # Reads payments nobody told the API about, then delivers the owner notices a down messenger
 # left (api/README.md, «The sweep»). It calls Cloud Run directly: the sweep has no reason to

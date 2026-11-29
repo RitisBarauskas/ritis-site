@@ -17,6 +17,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -993,7 +994,12 @@ def run(selection: str, marks: str) -> tuple[int, str]:
         "-k",
         selection,
     ]
-    done = subprocess.run(command, capture_output=True, text=True, check=False)
+    # A bytecode cache of its own, empty, for every run. Python trusts a cached module whose
+    # source has the same size and modification second, and two mutants of one file can have
+    # both: on a fast machine the second ran the first's code (seen on CI, a mutant "survived").
+    with tempfile.TemporaryDirectory(prefix="mutant-pycache-") as cache:
+        env = {**os.environ, "PYTHONPYCACHEPREFIX": cache}
+        done = subprocess.run(command, capture_output=True, text=True, check=False, env=env)
     lines = [line for line in done.stdout.splitlines() if line.strip()]
     return done.returncode, lines[-1] if lines else ""
 

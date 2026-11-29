@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import date
 
 import pytest
@@ -13,12 +14,23 @@ from ritis_api.domain.errors import BookingError
 from ritis_api.domain.money import Currency, Money
 from ritis_api.domain.payment import AttemptStatus
 from ritis_api.ports.payments import PaymentProviderError
-from tests.conftest import PRICE, SETTINGS, make_open_booking, order_of, start_command
-from tests.fakes import Clock, FakeProvider, RacingRepository
+from ritis_api.ports.storage import BookingRepository
+from tests.conftest import (
+    PRICE,
+    SETTINGS,
+    make_confirm_payment,
+    make_open_booking,
+    order_of,
+    start_command,
+)
+from tests.fakes import Clock, FakeProvider, RacingRepository, RecordingNotifier
 
 
 def test_charges_and_names_the_format_that_was_booked(
-    repository: InMemoryBookingRepository, provider: FakeProvider, clock: Clock
+    repository: InMemoryBookingRepository,
+    provider: FakeProvider,
+    clock: Clock,
+    confirm_payment: ConfirmPayment,
 ) -> None:
     def named(text: str) -> dict[Language, str]:
         return {lang: f"{text} [{lang}]" for lang in Language}
@@ -32,7 +44,7 @@ def test_charges_and_names_the_format_that_was_booked(
         },
         date(2026, 11, 27),
     )
-    open_booking = make_open_booking(repository, provider, clock, catalog=catalog)
+    open_booking = make_open_booking(repository, provider, clock, confirm_payment, catalog=catalog)
 
     booking = open_booking.start(start_command(booking_format=BookingFormat.LAUNCH))
 
@@ -42,13 +54,16 @@ def test_charges_and_names_the_format_that_was_booked(
 
 
 def test_records_which_revision_of_the_offer_the_customer_accepted(
-    repository: InMemoryBookingRepository, provider: FakeProvider, clock: Clock
+    repository: InMemoryBookingRepository,
+    provider: FakeProvider,
+    clock: Clock,
+    confirm_payment: ConfirmPayment,
 ) -> None:
     catalog = Catalog(
         {fmt: Offer(PRICE, dict.fromkeys(Language, "ritis.dev")) for fmt in BookingFormat},
         date(2027, 2, 1),
     )
-    open_booking = make_open_booking(repository, provider, clock, catalog=catalog)
+    open_booking = make_open_booking(repository, provider, clock, confirm_payment, catalog=catalog)
 
     booking = open_booking.start(start_command())
 
@@ -101,6 +116,19 @@ def test_a_repeat_after_the_checkout_lifetime_asks_the_provider_first(
     assert second.open_checkout_url is not None
     assert second.open_checkout_url != first.open_checkout_url, "never the dead order again"
     assert len(provider.checkout_requests) == 2
+
+
+def test_a_repeat_of_an_outlived_checkout_fails_while_the_provider_is_down(
+    open_booking: OpenBooking, provider: FakeProvider, clock: Clock
+) -> None:
+    first = open_booking.start(start_command())
+    clock.advance(SETTINGS.lifetime_seconds)
+    provider.report_error = PaymentProviderError("down")
+
+    with pytest.raises(PaymentProviderError):
+        open_booking.start(start_command())
+
+    assert first.open_checkout_url is not None
 
 
 def test_a_repeat_within_the_lifetime_does_not_ask_the_provider(
@@ -195,15 +223,22 @@ def test_an_interrupted_start_is_finished_with_a_new_order(
 
 
 class TestConcurrentStarts:
+    @pytest.fixture
+    def confirms(
+        self, provider: FakeProvider, clock: Clock
+    ) -> Callable[[BookingRepository], ConfirmPayment]:
+        return lambda store: make_confirm_payment(store, provider, RecordingNotifier(), clock)
+
     def test_a_twin_request_answers_with_the_winners_checkout(
         self,
         repository: InMemoryBookingRepository,
         provider: FakeProvider,
         clock: Clock,
+        confirms: Callable[[BookingRepository], ConfirmPayment],
     ) -> None:
-        winner = make_open_booking(repository, provider, clock)
+        winner = make_open_booking(repository, provider, clock, confirms(repository))
         racing = RacingRepository(repository, lambda: winner.start(start_command()), race_on="add")
-        loser = make_open_booking(racing, provider, clock)
+        loser = make_open_booking(racing, provider, clock, confirms(racing))
 
         answer = loser.start(start_command())
 
@@ -218,14 +253,15 @@ class TestConcurrentStarts:
         repository: InMemoryBookingRepository,
         provider: FakeProvider,
         clock: Clock,
+        confirms: Callable[[BookingRepository], ConfirmPayment],
     ) -> None:
-        competitor = make_open_booking(repository, provider, clock)
+        competitor = make_open_booking(repository, provider, clock, confirms(repository))
         # The competitor repeats the request while ours waits for the provider: it retires our
         # attempt, opens its own checkout and saves first.
         racing = RacingRepository(
             repository, lambda: competitor.start(start_command()), race_on="save"
         )
-        ours = make_open_booking(racing, provider, clock)
+        ours = make_open_booking(racing, provider, clock, confirms(racing))
 
         answer = ours.start(start_command())
 

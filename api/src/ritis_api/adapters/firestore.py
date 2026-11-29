@@ -4,17 +4,21 @@ A booking is one document in `bookings/{id}`: the whole aggregate, its attempts 
 Firestore has no unique index, so each idempotency key owns a document of its own in
 `idempotency_keys/{sha256 of the key}`, created in the same transaction as the booking.
 
-Field `expire_at` is what the TTL policy on both collections (infra/) deletes by: set while
-nobody has paid, so unpaid forms leave after the retention the privacy policy states.
+Field `expire_at` is what the TTL policy on both collections (infra/) deletes by. A booking
+carries it while nobody has paid, so an unpaid form leaves after the retention the privacy
+policy states; a key carries it always, 30 days after its booking was made: only a page still
+open repeats a request, and a key whose booking is gone is taken over by the next add.
 """
 
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, date, datetime
 from typing import Any
 
-from google.api_core.exceptions import Aborted
+from google.api_core.exceptions import Aborted, GoogleAPIError
 from google.cloud import firestore
 
 from ritis_api.domain.booking import (
@@ -34,6 +38,7 @@ from ritis_api.ports.storage import (
     BookingNotFoundError,
     ConcurrentModificationError,
     DuplicateIdempotencyKeyError,
+    StorageUnavailableError,
 )
 
 BOOKINGS = "bookings"
@@ -55,63 +60,73 @@ class FirestoreBookingRepository:
 
         @firestore.transactional
         def create(transaction: firestore.Transaction) -> None:
-            # A read inside the transaction: a concurrent twin makes one of the two retry and
+            # Reads inside the transaction: a concurrent twin makes one of the two retry and
             # find the key taken, rather than both writing.
-            if key_ref.get(transaction=transaction).exists:
+            key = key_ref.get(transaction=transaction)
+            if (
+                key.exists
+                and self._bookings.document(_data(key)["booking_id"])
+                .get(transaction=transaction)
+                .exists
+            ):
                 raise DuplicateIdempotencyKeyError(booking.idempotency_key)
             if booking_ref.get(transaction=transaction).exists:
                 raise ValueError(f"booking {booking.id} already exists")
-            # A repeat of a request finds its booking by the key for as long as an unpaid
-            # booking is kept; a paid one is never repeated, the page holds the key.
-            transaction.create(
+            # A key whose booking is gone (deleted after its retention) is free: set, not create.
+            transaction.set(
                 key_ref,
                 {"booking_id": booking.id, "expire_at": booking.created_at + UNPAID_RETENTION},
             )
             transaction.create(booking_ref, _encode(booking, version=1))
 
-        for _ in range(self._CREATE_ROUNDS):
-            try:
-                create(self._client.transaction())
-            except ValueError as exc:
-                if not _gave_up_on_contention(exc):
-                    raise
-                # A twin that won has its key stored; without one, nobody won yet: try again.
-                if key_ref.get().exists:
-                    raise DuplicateIdempotencyKeyError(booking.idempotency_key) from exc
-                continue
-            booking.version = 1
-            return
+        with _translated():
+            for _ in range(self._CREATE_ROUNDS):
+                try:
+                    create(self._client.transaction())
+                except (ValueError, Aborted) as exc:
+                    if not _contended(exc):
+                        raise
+                    # A twin that won has its booking stored; without one, nobody won yet.
+                    if self.find_by_idempotency_key(booking.idempotency_key) is not None:
+                        raise DuplicateIdempotencyKeyError(booking.idempotency_key) from exc
+                    continue
+                booking.version = 1
+                return
         raise ConcurrentModificationError(booking.id)
 
     def get(self, booking_id: BookingId) -> Booking:
-        snapshot = self._bookings.document(booking_id).get()
+        with _translated():
+            snapshot = self._bookings.document(booking_id).get()
         if not snapshot.exists:
             raise BookingNotFoundError(booking_id)
         return _decode(booking_id, _data(snapshot))
 
     def find_by_idempotency_key(self, key: str) -> Booking | None:
-        snapshot = self._keys.document(_key_id(key)).get()
+        with _translated():
+            snapshot = self._keys.document(_key_id(key)).get()
         if not snapshot.exists:
             return None
         try:
             return self.get(BookingId(_data(snapshot)["booking_id"]))
         except BookingNotFoundError:
-            # The booking was deleted by its retention before its key: the key is free again.
+            # Its booking was deleted after its retention: the key is free, and add takes it.
             return None
 
     def find_by_order_id(self, order_id: OrderId) -> Booking | None:
         query = self._bookings.where(
             filter=firestore.FieldFilter("order_ids", "array_contains", order_id)
         ).limit(1)
-        for snapshot in query.stream():
-            return _decode(BookingId(snapshot.id), _data(snapshot))
-        return None
+        with _translated():
+            found = list(query.stream())
+        return _decode(BookingId(found[0].id), _data(found[0])) if found else None
 
     def with_unsent_notices(self, limit: int) -> list[Booking]:
         query = self._bookings.where(
             filter=firestore.FieldFilter("has_unsent_notices", "==", True)
         ).limit(limit)
-        return [_decode(BookingId(s.id), _data(s)) for s in query.stream()]
+        with _translated():
+            found = list(query.stream())
+        return [_decode(BookingId(s.id), _data(s)) for s in found]
 
     def save(self, booking: Booking) -> None:
         booking_ref = self._bookings.document(booking.id)
@@ -125,19 +140,30 @@ class FirestoreBookingRepository:
                 raise ConcurrentModificationError(booking.id)
             transaction.set(booking_ref, _encode(booking, version=booking.version + 1))
 
-        try:
-            write(self._client.transaction())
-        except ValueError as exc:
-            if not _gave_up_on_contention(exc):
-                raise
-            raise ConcurrentModificationError(booking.id) from exc
+        with _translated():
+            try:
+                write(self._client.transaction())
+            except (ValueError, Aborted) as exc:
+                if not _contended(exc):
+                    raise
+                raise ConcurrentModificationError(booking.id) from exc
         booking.version += 1
 
 
-def _gave_up_on_contention(exc: ValueError) -> bool:
-    # The client retries a transaction others keep aborting, then gives up with a ValueError
-    # caused by the last Aborted (seen on the emulator: of 12 writers to one document, 1 wins).
-    return isinstance(exc.__cause__, Aborted)
+def _contended(exc: Exception) -> bool:
+    # The client retries a transaction others keep aborting at commit, then gives up with a
+    # ValueError caused by the last Aborted (on the emulator, of 12 writers to one document,
+    # 1 wins); an Aborted on a read inside the transaction comes out as it is.
+    return isinstance(exc, Aborted) or isinstance(exc.__cause__, Aborted)
+
+
+@contextmanager
+def _translated() -> Iterator[None]:
+    """Google's errors leave the adapter as the port's: the store did not answer, or failed."""
+    try:
+        yield
+    except GoogleAPIError as exc:
+        raise StorageUnavailableError(type(exc).__name__) from exc
 
 
 def _key_id(key: str) -> str:

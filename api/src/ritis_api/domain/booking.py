@@ -5,8 +5,8 @@ when the report contradicts the booking (another amount, another currency, a sec
 a refund above the charge), flags it for a human instead of guessing. A flag is never cleared
 automatically.
 
-What the owner must hear about (a payment, a new flag) the booking records as a notice, stored
-with it in the same write: a notice is delivered at least once, even when the messenger is down.
+What the owner must hear about (a payment, a refund, a new flag) the booking records as a
+notice, stored with it in the same write as the change.
 """
 
 from __future__ import annotations
@@ -72,6 +72,7 @@ UNPAID_RETENTION = timedelta(days=30)
 
 class NoticeKind(StrEnum):
     PAID = "paid"
+    REFUNDED = "refunded"
     NEEDS_REVIEW = "needs_review"
 
 
@@ -161,10 +162,14 @@ class Booking:
     def discard_after(self) -> datetime | None:
         """When a booking nobody paid for is to be deleted; None while it must be kept.
 
-        Any charge moves a booking out of the unpaid statuses (to paid, refunded or a flag for a
-        human), and records and disputes need it from then on.
+        Counted from the latest try to pay, so a checkout opened late is never outlived by its
+        booking. Any charge moves a booking out of the unpaid statuses (to paid, refunded or a
+        flag for a human), and records and disputes need it from then on.
         """
-        return self.created_at + UNPAID_RETENTION if self.status in _UNPAID else None
+        if self.status not in _UNPAID:
+            return None
+        latest = self.current_attempt.created_at if self.current_attempt else self.created_at
+        return latest + UNPAID_RETENTION
 
     def attempt(self, order_id: OrderId) -> PaymentAttempt:
         for attempt in self.attempts:
@@ -280,9 +285,12 @@ class Booking:
     def _note_for_owner(
         self, status_before: BookingStatus, reason_before: str | None, now: datetime
     ) -> None:
-        # A payment once, when the booking becomes paid; a flag each time a new reason joins.
         if self.status is BookingStatus.PAID and status_before is not BookingStatus.PAID:
             self.unsent_notices.append(OwnerNotice(NoticeKind.PAID, now))
+        elif self.status is BookingStatus.REFUNDED and status_before is not BookingStatus.REFUNDED:
+            # Also when the first report already says charged and returned: money came and went,
+            # and a return the owner did not make (a reversal by the bank) must not pass unseen.
+            self.unsent_notices.append(OwnerNotice(NoticeKind.REFUNDED, now))
         elif self.status is BookingStatus.NEEDS_REVIEW and self.review_reason != reason_before:
             self.unsent_notices.append(
                 OwnerNotice(NoticeKind.NEEDS_REVIEW, now, self.review_reason)

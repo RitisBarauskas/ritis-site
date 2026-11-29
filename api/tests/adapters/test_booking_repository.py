@@ -5,25 +5,14 @@ The Firestore runs need the emulator (api/README.md): `uv run pytest -m firestor
 
 from __future__ import annotations
 
-import os
-import uuid
 from dataclasses import replace
-from datetime import date, timedelta
+from datetime import timedelta
 
 import pytest
-from google.cloud import firestore
 
 from ritis_api.adapters.firestore import FirestoreBookingRepository
 from ritis_api.adapters.memory import InMemoryBookingRepository
-from ritis_api.domain.booking import (
-    Booking,
-    BookingFormat,
-    BookingStatus,
-    Customer,
-    Language,
-    NoticeKind,
-    OwnerNotice,
-)
+from ritis_api.domain.booking import Booking, BookingStatus, NoticeKind, OwnerNotice
 from ritis_api.domain.identifiers import BookingId, OrderId
 from ritis_api.domain.money import Currency, Money
 from ritis_api.domain.payment import AttemptStatus, PaymentAttempt
@@ -34,19 +23,7 @@ from ritis_api.ports.storage import (
     DuplicateIdempotencyKeyError,
 )
 from tests.fakes import NOW
-
-EMULATOR = "FIRESTORE_EMULATOR_HOST"
-
-
-def emulated_firestore_project(project: str) -> firestore.Client:
-    if not os.environ.get(EMULATOR):
-        pytest.fail(f"Firestore tests need the emulator: set {EMULATOR} (see api/README.md)")
-    return firestore.Client(project=project)
-
-
-def emulated_firestore() -> firestore.Client:
-    # The emulator keeps projects apart: a project of its own per test needs no cleanup.
-    return emulated_firestore_project(f"demo-ritis-{uuid.uuid4().hex[:12]}")
+from tests.support import booking, emulated_firestore
 
 
 @pytest.fixture(params=["memory", pytest.param("firestore", marks=pytest.mark.firestore)])
@@ -54,21 +31,6 @@ def repository(request: pytest.FixtureRequest) -> BookingRepository:
     if request.param == "firestore":
         return FirestoreBookingRepository(emulated_firestore())
     return InMemoryBookingRepository()
-
-
-def booking(booking_id: str = "a" * 32, key: str = "key-0000000000000001") -> Booking:
-    new = Booking.new(
-        booking_id=BookingId(booking_id),
-        idempotency_key=key,
-        booking_format=BookingFormat.START,
-        customer=Customer(name="A", contact="a@b.c", about="", links=""),
-        price=Money(20000, Currency.EUR),
-        offer_revision=date(2026, 11, 27),
-        language=Language.KA,
-        now=NOW,
-    )
-    new.start_attempt(OrderId("order-1"), "fake", NOW)
-    return new
 
 
 def lived_through_everything() -> Booking:

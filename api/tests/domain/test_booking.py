@@ -265,6 +265,18 @@ def test_a_booking_nobody_paid_for_goes_after_thirty_days() -> None:
     assert booking.discard_after == NOW + timedelta(days=30)
 
 
+def test_a_late_try_to_pay_moves_the_deletion_date() -> None:
+    # Declined on the first day, tried again on the 29th: the booking must outlive the checkout,
+    # or the payment would land on a booking deleted meanwhile.
+    booking = with_checkout(new_booking(), O1)
+    booking.apply_report(O1, DECLINED, NOW)
+    late = NOW + timedelta(days=29)
+
+    booking.start_attempt(O2, "fake", late)
+
+    assert booking.discard_after == late + timedelta(days=30)
+
+
 def test_a_booking_that_took_money_is_kept() -> None:
     booking = with_checkout(new_booking(), O1)
 
@@ -321,3 +333,24 @@ def test_a_sent_notice_leaves_the_booking() -> None:
     booking.notice_sent(notice)  # sent by a concurrent run as well: nothing to do
 
     assert booking.unsent_notices == []
+
+
+def test_money_that_came_and_went_leaves_a_refund_notice() -> None:
+    # The first report already says charged and returned in full: no payment notice, yet the
+    # owner must hear of it, all the more when the return was not theirs.
+    booking = with_checkout(new_booking(), O1)
+
+    booking.apply_report(O1, charged(refunded=PRICE), NOW)
+    booking.apply_report(O1, charged(refunded=PRICE), NOW)
+
+    assert booking.status is BookingStatus.REFUNDED
+    assert booking.unsent_notices == [OwnerNotice(NoticeKind.REFUNDED, NOW)]
+
+
+def test_a_paid_booking_refunded_later_leaves_both_notices() -> None:
+    booking = with_checkout(new_booking(), O1)
+    booking.apply_report(O1, charged(), NOW)
+
+    booking.apply_report(O1, charged(refunded=PRICE), NOW)
+
+    assert [n.kind for n in booking.unsent_notices] == [NoticeKind.PAID, NoticeKind.REFUNDED]

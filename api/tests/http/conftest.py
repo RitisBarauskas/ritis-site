@@ -13,6 +13,7 @@ from ritis_api.app.deliver_notices import DeliverNotices
 from ritis_api.domain.identifiers import OrderId
 from ritis_api.http.app import create_app
 from ritis_api.http.flitt import flitt_checkout_settings
+from ritis_api.http.limits import RateLimit
 from tests.conftest import make_open_booking
 from tests.fakes import Clock, FakeProvider, RecordingNotifier
 
@@ -33,22 +34,28 @@ FORM: dict[str, Any] = {
 
 
 @pytest.fixture
+def booking_limit() -> RateLimit:
+    # High enough never to refuse a test; a module that tests the limit overrides it.
+    return RateLimit(per_minute=600)
+
+
+@pytest.fixture
 def client(
     repository: InMemoryBookingRepository,
     provider: FakeProvider,
     confirm_payment: ConfirmPayment,
     notifier: RecordingNotifier,
     clock: Clock,
+    booking_limit: RateLimit,
 ) -> TestClient:
     # The same URL builder as the composition root, so the URLs handed out match the routes.
     settings = flitt_checkout_settings("https://ritis.dev", lifetime_seconds=3600)
     app = create_app(
-        open_booking=make_open_booking(
-            repository, provider, clock, settings, confirm_payment=confirm_payment
-        ),
+        open_booking=make_open_booking(repository, provider, clock, confirm_payment, settings),
         confirm_payment=confirm_payment,
         flitt_notifications=FlittNotifications(SIGNER, merchant_id=MERCHANT_ID),
         deliver_notices=DeliverNotices(repository=repository, notifier=notifier),
+        booking_limit=booking_limit,
         site_url="https://ritis.dev/",
         sweep_token=SWEEP_TOKEN,
     )

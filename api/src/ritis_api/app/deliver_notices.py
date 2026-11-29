@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import logging
 
-from ritis_api.domain.booking import Booking
+from ritis_api.domain.booking import Booking, OwnerNotice
 from ritis_api.ports.notifications import Notifier, NotifierError
 from ritis_api.ports.storage import BookingRepository, ConcurrentModificationError
 
@@ -25,7 +25,7 @@ class DeliverNotices:
         self._notifier = notifier
 
     def deliver(self, booking: Booking) -> Booking:
-        sent = []
+        sent: list[OwnerNotice] = []
         for notice in booking.unsent_notices:
             try:
                 self._notifier.send(notice, booking)
@@ -41,6 +41,26 @@ class DeliverNotices:
             sent.append(notice)
         if not sent:
             return booking
+        try:
+            return self._forget(booking, sent)
+        except Exception:
+            # Never a failure of the request that recorded the money: the store keeps the
+            # notices unsent, and they go out once more.
+            log.exception("could not mark notices of booking %s as sent", booking.id)
+            return booking
+
+    def sweep(self) -> bool:
+        """Deliver what earlier attempts left; True when everything found went out.
+
+        Stops at the first booking it could not finish: the messenger is down, or slow, and
+        asking it again for each of the rest would only stretch the run.
+        """
+        for booking in self._repository.with_unsent_notices(self.SWEEP_BATCH):
+            if self.deliver(booking).unsent_notices:
+                return False
+        return True
+
+    def _forget(self, booking: Booking, sent: list[OwnerNotice]) -> Booking:
         for _ in range(self._SAVE_ATTEMPTS):
             for notice in sent:
                 booking.notice_sent(notice)
@@ -50,14 +70,5 @@ class DeliverNotices:
                 booking = self._repository.get(booking.id)
                 continue
             return booking
-        # The notices stay recorded as unsent and go out once more: a duplicate, never a loss.
-        log.warning("could not mark notices of booking %s as sent", booking.id)
+        log.warning("booking %s kept changing; its notices go out once more", booking.id)
         return booking
-
-    def sweep(self) -> int:
-        """Deliver what earlier attempts left; returns how many bookings still have notices."""
-        left = 0
-        for booking in self._repository.with_unsent_notices(self.SWEEP_BATCH):
-            if self.deliver(booking).unsent_notices:
-                left += 1
-        return left

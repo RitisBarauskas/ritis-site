@@ -5,7 +5,7 @@ from __future__ import annotations
 import itertools
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
-from typing import Literal
+from typing import Literal, assert_never
 
 from ritis_api.adapters.memory import InMemoryBookingRepository
 from ritis_api.domain.booking import Booking, NoticeKind, OwnerNotice
@@ -162,14 +162,21 @@ class RecordingNotifier:
 
     def __init__(self) -> None:
         self.paid: list[str] = []
+        self.refunded: list[str] = []
         self.review: list[str] = []
         self.broken = False
+        self.tries = 0
 
     def send(self, notice: OwnerNotice, booking: Booking) -> None:
+        self.tries += 1
         if self.broken:
             raise NotifierError("messenger is down")
         match notice.kind:
             case NoticeKind.PAID:
                 self.paid.append(booking.id)
+            case NoticeKind.REFUNDED:
+                self.refunded.append(booking.id)
             case NoticeKind.NEEDS_REVIEW:
                 self.review.append(booking.id)
+            case _:
+                assert_never(notice.kind)

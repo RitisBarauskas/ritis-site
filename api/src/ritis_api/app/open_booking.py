@@ -117,8 +117,9 @@ class OpenBooking:
     def _ensure_checkout(self, booking: Booking) -> Booking:
         if booking.open_checkout_url is not None and self._outlived(booking):
             # Past its lifetime the checkout is most likely expired at the provider, and its
-            # notice may never have come: ask, so the customer is not sent to a dead order.
-            booking = self._confirm_payment.refresh(booking.id)
+            # notice may never have come: ask, so the customer is not sent to a dead order. A
+            # provider that cannot answer fails the request rather than hand out that order.
+            booking = self._confirm_payment.reread(booking.id)
         if booking.open_checkout_url is not None:
             return booking
         attempt = booking.current_attempt

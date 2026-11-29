@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import json
 import logging
+import sys
 import uuid
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -14,15 +17,27 @@ from pydantic import ValidationError
 
 from ritis_api.adapters.firestore import FirestoreBookingRepository
 from ritis_api.adapters.flitt.signature import FlittSigner
+from ritis_api.adapters.memory import InMemoryBookingRepository
 from ritis_api.adapters.telegram import TelegramNotifier
+from ritis_api.cloud_logging import CloudLoggingFormatter
 from ritis_api.domain.booking import BookingStatus, NoticeKind, OwnerNotice
 from ritis_api.http.flitt import NOTIFICATION_PATH, RETURN_PATH
-from ritis_api.main import build_app
+from ritis_api.main import build_app, compose
 from ritis_api.settings import Settings
-from tests.adapters.test_booking_repository import booking, emulated_firestore_project
-from tests.fakes import NOW
+from tests.fakes import NOW, Clock, FakeProvider, Ids, RecordingNotifier
+from tests.http.conftest import FORM, KEY
+from tests.support import booking, emulated_firestore_project
 
 SHARED_CATALOG = Path(__file__).resolve().parents[2] / "shared" / "catalog.json"
+
+
+@pytest.fixture(autouse=True)
+def restored_logging() -> Iterator[None]:
+    # build_app replaces the root logger's handlers, pytest's own capture among them.
+    root, uvicorn = logging.getLogger(), logging.getLogger("uvicorn")
+    saved = (root.handlers[:], root.level, uvicorn.handlers[:], uvicorn.propagate)
+    yield
+    root.handlers[:], root.level, uvicorn.handlers[:], uvicorn.propagate = saved
 
 
 def settings(**overrides: Any) -> Settings:
@@ -97,6 +112,7 @@ PRODUCTION = {
     "telegram_bot_token": "123:token-of-the-bot",
     "telegram_chat_id": 42,
     "sweep_token": "s" * 40,
+    "log_format": "json",
 }
 
 
@@ -106,6 +122,12 @@ def test_memory_storage_is_refused_on_cloud_run(monkeypatch: pytest.MonkeyPatch)
     with pytest.raises(ValidationError, match="in-memory storage on Cloud Run"):
         settings(**{**PRODUCTION, "storage": "memory"})
     assert settings(**PRODUCTION).storage == "firestore"
+
+
+def test_cloud_run_needs_logs_that_carry_their_level(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("K_SERVICE", "ritis-api")
+    with pytest.raises(ValidationError, match="RITIS_LOG_FORMAT=json"):
+        settings(**{**PRODUCTION, "log_format": "text"})
 
 
 @pytest.mark.parametrize("missing", ["telegram_bot_token", "sweep_token"])
@@ -120,13 +142,32 @@ def test_cloud_run_needs_telegram_and_the_sweep(
         settings(**kept)
 
 
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        # What `openssl rand -hex 32 | gcloud secrets versions add ... --data-file=-` stores.
+        ("sweep_token", "a" * 64 + "\n"),
+        ("flitt_secret_key", "test\r\n"),
+        ("flitt_secret_key", " test"),
+        ("telegram_bot_token", "123:token-of-the-bot\n"),
+        ("telegram_bot_token", "token-without-the-bot-id"),
+    ],
+    ids=["sweep-newline", "flitt-crlf", "flitt-space", "bot-newline", "bot-shape"],
+)
+def test_a_secret_that_is_not_one_clean_token_stops_the_start(field: str, value: str) -> None:
+    # A newline would break the Flitt signature, the bot's URL or the sweep's header silently.
+    with pytest.raises(ValidationError, match=field):
+        settings(**{**PRODUCTION, field: value})
+
+
 def test_telegram_needs_both_the_token_and_the_chat() -> None:
     with pytest.raises(ValidationError, match="both"):
         settings(telegram_bot_token="123:token")
 
 
-def test_the_bot_token_never_reaches_the_log(caplog: pytest.LogCaptureFixture) -> None:
-    # httpx logs each request's URL at INFO, and the bot token is part of Telegram's URL.
+def test_the_bot_token_never_reaches_the_log(capsys: pytest.CaptureFixture[str]) -> None:
+    # httpx logs each request's URL at INFO, and the bot token is part of Telegram's URL. What
+    # the app's own handler writes is what reaches Cloud Logging, so that is what is read.
     logging.getLogger("httpx").setLevel(logging.NOTSET)
     build_app(settings(telegram_bot_token="123:secret-bot-token", telegram_chat_id=42))
     transport = httpx.MockTransport(lambda _: httpx.Response(200, json={"ok": True}))
@@ -136,10 +177,12 @@ def test_the_bot_token_never_reaches_the_log(caplog: pytest.LogCaptureFixture) -
     paid = booking()
     paid.unsent_notices = [OwnerNotice(NoticeKind.PAID, NOW)]
 
-    with caplog.at_level(logging.DEBUG):
-        notifier.send(paid.unsent_notices[0], paid)
+    notifier.send(paid.unsent_notices[0], paid)
+    logging.getLogger("ritis_api").info("sent")  # the handler does write what reaches it
 
-    assert "secret-bot-token" not in caplog.text
+    out = capsys.readouterr()
+    assert "sent" in out.out
+    assert "secret-bot-token" not in out.out + out.err
 
 
 @pytest.mark.firestore
@@ -155,3 +198,77 @@ def test_the_app_is_wired_to_firestore(monkeypatch: pytest.MonkeyPatch) -> None:
         answer = client.get(f"/api/bookings/{seeded.id}")
 
     assert (answer.status_code, answer.json()["status"]) == (200, "paid")
+
+
+def test_a_repeat_that_finds_the_payment_tells_the_owner() -> None:
+    # Composed with fakes: the repeat path (OpenBooking) must use the same confirmation and
+    # notifier as the notification path, not a second one wired apart.
+    provider, notifier, clock = FakeProvider(), RecordingNotifier(), Clock()
+    app = compose(
+        settings(),
+        provider=provider,
+        repository=InMemoryBookingRepository(),
+        notifier=notifier,
+        clock=clock,
+        new_id=Ids(),
+    )
+    with TestClient(app) as client:
+        first = client.post("/api/bookings", json=FORM, headers=KEY).json()
+        provider.approve(provider.checkout_requests[-1].order_id)
+        clock.advance(settings().checkout_lifetime_seconds)
+
+        again = client.post("/api/bookings", json=FORM, headers=KEY).json()
+
+    assert again["status"] == "paid"
+    assert notifier.paid == [first["id"]]
+
+
+def test_logs_on_cloud_run_carry_their_severity_on_one_line() -> None:
+    record = logging.LogRecord("ritis", logging.ERROR, __file__, 1, "failed: %s", ("x",), None)
+    try:
+        raise ValueError("inner")
+    except ValueError:
+        record.exc_info = sys.exc_info()
+
+    line = CloudLoggingFormatter().format(record)
+
+    entry = json.loads(line)
+    assert "\n" not in line
+    assert (entry["severity"], entry["logger"]) == ("ERROR", "ritis")
+    assert entry["message"].startswith("failed: x\nTraceback")
+    assert "ValueError: inner" in entry["message"]
+
+
+def test_on_cloud_run_uvicorn_logs_as_json_too(capsys: pytest.CaptureFixture[str]) -> None:
+    # Cloud Run gives a plain line no level we can rely on: alerts select by `severity`.
+    # As uvicorn leaves it before it calls the factory.
+    logging.getLogger("uvicorn").addHandler(logging.StreamHandler(sys.stderr))
+    logging.getLogger("uvicorn").propagate = False
+    build_app(settings(log_format="json"))
+
+    logging.getLogger("uvicorn.error").warning("shutting down")
+
+    out = capsys.readouterr()
+    assert json.loads(out.out) == {
+        "severity": "WARNING",
+        "message": "shutting down",
+        "logger": "uvicorn.error",
+    }
+    assert out.err == ""
+
+
+def test_new_orders_are_limited_as_configured() -> None:
+    provider = FakeProvider()
+    app = compose(
+        settings(booking_requests_per_minute=1),
+        provider=provider,
+        repository=InMemoryBookingRepository(),
+        notifier=RecordingNotifier(),
+        clock=Clock(),
+        new_id=Ids(),
+    )
+    with TestClient(app) as client:
+        assert client.post("/api/bookings", json=FORM, headers=KEY).status_code == 201
+        another = {"Idempotency-Key": "key-0000000000000002"}
+
+        assert client.post("/api/bookings", json=FORM, headers=another).status_code == 429

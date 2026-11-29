@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from typing import assert_never
 
 from ritis_api.domain.booking import Booking, NoticeKind, OwnerNotice
 
@@ -19,5 +20,9 @@ class LoggingNotifier:
                     booking.format,
                     booking.price,
                 )
+            case NoticeKind.REFUNDED:
+                log.info("booking refunded: id=%s", booking.id)
             case NoticeKind.NEEDS_REVIEW:
                 log.error("booking needs review: id=%s reason=%s", booking.id, notice.reason)
+            case _:
+                assert_never(notice.kind)

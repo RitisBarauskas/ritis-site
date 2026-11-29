@@ -243,7 +243,6 @@ MUTATIONS = [
         "return booking",
         "test_a_payment_survives_a_concurrent_change_of_the_booking",
     ),
-    # (Which change is announced is the aggregate's rule now: see the owner-notice mutants.)
     # Opening bookings.
     M(
         "app/open_booking.py",
@@ -333,14 +332,14 @@ MUTATIONS = [
     ),
     M(
         "main.py",
-        "merchant_id=settings.flitt_merchant_id, secret_key=secret",
-        'merchant_id=settings.flitt_merchant_id, secret_key="not-the-key"',
+        "FlittNotifications.for_merchant(\n            merchant_id=settings.flitt_merchant_id,\n            secret_key=settings.flitt_secret_key.get_secret_value(),",
+        "FlittNotifications.for_merchant(\n            merchant_id=settings.flitt_merchant_id,\n            secret_key='not-the-key',",
         "test_the_app_is_wired_end_to_end",
     ),
     M(
         "main.py",
-        "merchant_id=settings.flitt_merchant_id, secret_key=secret",
-        "merchant_id=0, secret_key=secret",
+        "FlittNotifications.for_merchant(\n            merchant_id=settings.flitt_merchant_id,\n            secret_key=settings.flitt_secret_key.get_secret_value(),",
+        "FlittNotifications.for_merchant(\n            merchant_id=0,\n            secret_key=settings.flitt_secret_key.get_secret_value(),",
         "test_the_app_is_wired_end_to_end",
     ),
     M(
@@ -439,8 +438,8 @@ MUTATIONS = [
     # Storage on Firestore: uniqueness, concurrency and the round trip, against the emulator.
     M(
         "adapters/firestore.py",
-        "if key_ref.get(transaction=transaction).exists:",
-        "if False:",
+        "                key.exists\n                and self._bookings.document(",
+        "                False\n                and self._bookings.document(",
         "test_one_booking_per_idempotency_key and firestore or test_a_double_click",
         marks="firestore",
     ),
@@ -485,18 +484,24 @@ MUTATIONS = [
         "if False:",
         "test_memory_storage_is_refused_on_cloud_run",
     ),
-    # Retention: the privacy policy keeps an unpaid booking's form 30 days, a paid one longer.
+    # Retention: the privacy policy keeps an unpaid form 30 days from the last try to pay.
     M(
         "domain/booking.py",
-        "return self.created_at + UNPAID_RETENTION if self.status in _UNPAID else None",
-        "return self.created_at + UNPAID_RETENTION",
+        "        if self.status not in _UNPAID:\n            return None\n",
+        "",
         "test_a_booking_that_took_money_is_kept",
     ),
     M(
         "domain/booking.py",
-        "return self.created_at + UNPAID_RETENTION if self.status in _UNPAID else None",
+        "return latest + UNPAID_RETENTION",
         "return None",
         "test_a_booking_nobody_paid_for_goes_after_thirty_days",
+    ),
+    M(
+        "domain/booking.py",
+        "latest = self.current_attempt.created_at if self.current_attempt else self.created_at",
+        "latest = self.created_at",
+        "test_a_late_try_to_pay_moves_the_deletion_date",
     ),
     # Owner notices: recorded with the change, delivered at least once, sent nowhere else.
     M(
@@ -531,9 +536,33 @@ MUTATIONS = [
     ),
     M(
         "app/deliver_notices.py",
-        "except Exception:",
-        "except NotifierError:",
+        "            except Exception:\n                # A bug in a notifier",
+        "            except NotifierError:\n                # A bug in a notifier",
         "test_a_bug_in_the_notifier_does_not_fail_the_recorded_payment",
+    ),
+    M(
+        "app/deliver_notices.py",
+        "        except Exception:\n            # Never a failure",
+        "        except ConcurrentModificationError:\n            # Never a failure",
+        "test_a_store_failing_to_mark_a_notice_sent_does_not_fail_the_payment",
+    ),
+    M(
+        "app/deliver_notices.py",
+        "                return False\n        return True",
+        "                continue\n        return True",
+        "test_a_sweep_stops_asking_a_messenger_that_refuses",
+    ),
+    M(
+        "domain/booking.py",
+        "elif self.status is BookingStatus.REFUNDED and status_before is not BookingStatus.REFUNDED:",
+        "elif False:",
+        "test_money_that_came_and_went_leaves_a_refund_notice",
+    ),
+    M(
+        "adapters/telegram.py",
+        'return f"Деньги по брони {booking.id} возвращены\\n{booking.format}\\n{who}"',
+        'return f"Деньги по брони {booking.id} возвращены\\n{booking.format}\\n{booking.price}"',
+        "test_a_refund_names_the_booking_and_the_customer",
     ),
     # A repeated request never hands out a dead order; no answer of the API is cached.
     M(
@@ -586,6 +615,12 @@ MUTATIONS = [
     ),
     M(
         "settings.py",
+        'if self.log_format != "json":',
+        "if False:",
+        "test_cloud_run_needs_logs_that_carry_their_level",
+    ),
+    M(
+        "settings.py",
         "if self.telegram_bot_token is None or self.sweep_token is None:",
         "if False:",
         "test_cloud_run_needs_telegram_and_the_sweep",
@@ -606,10 +641,172 @@ MUTATIONS = [
     ),
     M(
         "adapters/firestore.py",
-        "            raise ConcurrentModificationError(booking.id) from exc",
-        "            raise",
-        "test_writers_crowding_one_read_never_both_write",
+        "                raise ConcurrentModificationError(booking.id) from exc",
+        "                raise",
+        "test_a_writer_the_client_gives_up_on_hears_busy_never_a_crash",
         marks="firestore",
+    ),
+    M(
+        "adapters/firestore.py",
+        "return isinstance(exc, Aborted) or isinstance(exc.__cause__, Aborted)",
+        "return isinstance(exc, Aborted)",
+        "test_a_writer_the_client_gives_up_on_hears_busy_never_a_crash",
+        marks="firestore",
+    ),
+    # A key outlives its booking, or the store is out of reach: the port's answers, not Google's.
+    M(
+        "adapters/firestore.py",
+        ".get(transaction=transaction)\n                .exists\n            ):",
+        ".get(transaction=transaction)\n                .exists\n                or key.exists\n            ):",
+        "test_a_key_whose_booking_is_gone_is_taken_by_the_next_booking",
+        marks="firestore",
+    ),
+    M(
+        "adapters/firestore.py",
+        "            transaction.set(\n                key_ref,",
+        "            transaction.create(\n                key_ref,",
+        "test_a_key_whose_booking_is_gone_is_taken_by_the_next_booking",
+        marks="firestore",
+    ),
+    M(
+        "adapters/firestore.py",
+        "raise StorageUnavailableError(type(exc).__name__) from exc",
+        "raise",
+        "test_an_unreachable_store_answers_with_the_port_error",
+        marks="firestore",
+    ),
+    M(
+        "http/errors.py",
+        'return answer("storage_unavailable", 503)',
+        'return answer("internal_error", 500)',
+        "storage-down",
+    ),
+    # An outlived checkout with the provider out of reach fails; the page's poll does not.
+    M(
+        "app/open_booking.py",
+        "booking = self._confirm_payment.reread(booking.id)",
+        "booking = self._confirm_payment.refresh(booking.id)",
+        "test_a_repeat_of_an_outlived_checkout_fails_while_the_provider_is_down",
+    ),
+    M(
+        "app/confirm_payment.py",
+        "        except PaymentProviderError:\n            log.warning(",
+        "        except ValueError:\n            log.warning(",
+        "test_answers_during_a_provider_outage",
+    ),
+    # The sweep: only with its token, and a run that could not deliver fails loudly.
+    M(
+        "http/internal.py",
+        "if sweep_token is None:",
+        "if False:",
+        "test_without_a_sweep_token_the_route_does_not_exist",
+    ),
+    M(
+        "http/internal.py",
+        "if deliver_notices.sweep():",
+        "if True:",
+        "test_a_sweep_that_could_not_deliver_fails_for_the_scheduler",
+    ),
+    M(
+        "http/internal.py",
+        'log.error("the sweep left owner notices undelivered")',
+        "pass",
+        "test_a_sweep_that_could_not_deliver_fails_for_the_scheduler",
+    ),
+    # What a request, and a flood of them, may cost.
+    M(
+        "http/limits.py",
+        "if size > self._max_bytes:",
+        "if False:",
+        "test_a_body_too_large_is_refused_before_any_route or test_a_body_streamed",
+    ),
+    M(
+        "http/limits.py",
+        "if self._tokens < 1:",
+        "if False:",
+        "test_a_minute_lets_its_requests_through_then_refuses",
+    ),
+    M(
+        "http/limits.py",
+        "self._tokens + elapsed * self._refill_per_second",
+        "self._tokens",
+        "test_the_allowance_comes_back_with_time",
+    ),
+    M(
+        "http/bookings.py",
+        '@router.post("", status_code=201, dependencies=limited)',
+        '@router.post("", status_code=201)',
+        "test_only_the_requests_that_open_orders_are_limited",
+    ),
+    M(
+        "http/bookings.py",
+        '@router.post("/{booking_id}/payments", dependencies=limited)',
+        '@router.post("/{booking_id}/payments")',
+        "test_only_the_requests_that_open_orders_are_limited",
+    ),
+    M(
+        "main.py",
+        "booking_limit=RateLimit(settings.booking_requests_per_minute),",
+        "booking_limit=RateLimit(600),",
+        "test_new_orders_are_limited_as_configured",
+    ),
+    M(
+        "http/errors.py",
+        'response = answer("too_many_requests", 429)',
+        'response = answer("too_many_requests", 503)',
+        "flood",
+    ),
+    M(
+        "http/errors.py",
+        'fields = [{"loc": list(e["loc"]), "type": e["type"]} for e in exc.errors()]',
+        'fields = [{"loc": list(e["loc"]), "type": e["type"], "input": e.get("input")} for e in exc.errors()]',
+        "test_an_invalid_form_is_answered_without_echoing_it",
+    ),
+    M(
+        "http/app.py",
+        'response = JSONResponse({"detail": "internal_error"}, status_code=500)',
+        "raise",
+        "test_a_crash_is_answered_plainly_and_never_cached",
+    ),
+    # Wiring: one confirmation, one notifier, for both ways a payment is found.
+    M(
+        "main.py",
+        # Indented as an argument of ConfirmPayment: create_app's deliver_notices= ends the same.
+        "        notices=deliver_notices,",
+        "        notices=DeliverNotices(repository=repository, notifier=LoggingNotifier()),",
+        "test_a_repeat_that_finds_the_payment_tells_the_owner",
+    ),
+    # Logs on Cloud Run: each line JSON with its level, uvicorn's included.
+    M(
+        "main.py",
+        "uvicorn.propagate = True",
+        "pass",
+        "test_on_cloud_run_uvicorn_logs_as_json_too",
+    ),
+    M(
+        "main.py",
+        "handler = logging.StreamHandler(sys.stdout)",
+        "handler = logging.StreamHandler()",
+        "test_on_cloud_run_uvicorn_logs_as_json_too",
+    ),
+    M(
+        "cloud_logging.py",
+        'message = f"{message}\\n{self.formatException(record.exc_info)}"',
+        "pass",
+        "test_logs_on_cloud_run_carry_their_severity_on_one_line",
+    ),
+    # A secret with a stray space or line break stops the start, rather than fail later.
+    M(
+        "settings.py",
+        '_ONE_TOKEN = re.compile(r"^[!-~]+$")',
+        '_ONE_TOKEN = re.compile(r".+")',
+        "test_a_secret_that_is_not_one_clean_token_stops_the_start",
+    ),
+    M(
+        "settings.py",
+        '_BOT_TOKEN = re.compile(r"^\\d+:[A-Za-z0-9_-]+$")',
+        '_BOT_TOKEN = re.compile(r".+")',
+        "test_a_secret_that_is_not_one_clean_token_stops_the_start",
     ),
 ]
 
@@ -656,6 +853,15 @@ def main() -> int:
     restore_interrupted_run()
     if not os.environ.get("FIRESTORE_EMULATOR_HOST"):
         print("start the Firestore emulator and set FIRESTORE_EMULATOR_HOST (api/README.md)")
+        return 1
+    # Every fragment checked before anything runs: a refactoring that moved several rules
+    # names all of them at once, not one per run.
+    stale = [
+        m for m in MUTATIONS if (SRC / m.file).read_text(encoding="utf-8").count(m.original) != 1
+    ]
+    for mutation in stale:
+        print(f"{mutation.file}: fragment not found exactly once: {mutation.original!r}")
+    if stale:
         return 1
     if run("not live", "not live")[0] != 0:
         print("the suite is not green without mutations; fix that first")

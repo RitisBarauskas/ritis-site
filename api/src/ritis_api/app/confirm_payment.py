@@ -49,11 +49,9 @@ class ConfirmPayment:
             raise UnknownOrderError(order_id)
         return self._settle(booking, order_id)
 
-    def refresh(self, booking_id: BookingId) -> Booking:
-        """Re-check the open payment of a booking, at most once per interval per order.
-
-        The booking page polls this; the provider's notification remains the main path.
-        """
+    def reread(self, booking_id: BookingId) -> Booking:
+        """Re-read the open payment of a booking from the provider, at most once per interval
+        per order. Raises PaymentProviderError when the provider cannot answer."""
         booking = self._repository.get(booking_id)
         attempt = booking.current_attempt
         if booking.status is not BookingStatus.AWAITING_PAYMENT or not (
@@ -62,11 +60,16 @@ class ConfirmPayment:
             return booking
         if not self._rechecks.admit(attempt.order_id):
             return booking
+        return self._settle(booking, attempt.order_id)
+
+    def refresh(self, booking_id: BookingId) -> Booking:
+        """As reread, for the booking page's poll: a provider out of reach leaves the booking as
+        stored, and the page asks again; the provider's notification remains the main path."""
         try:
-            return self._settle(booking, attempt.order_id)
+            return self.reread(booking_id)
         except PaymentProviderError:
-            log.warning("could not re-check order %s", attempt.order_id, exc_info=True)
-            return booking
+            log.warning("could not re-check the payment of booking %s", booking_id, exc_info=True)
+            return self._repository.get(booking_id)
 
     def _holds(self, attempt: PaymentAttempt) -> bool:
         """Only the provider that holds an order may settle it."""

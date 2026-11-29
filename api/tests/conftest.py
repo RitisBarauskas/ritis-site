@@ -65,9 +65,12 @@ def confirm_payment(
 
 @pytest.fixture
 def open_booking(
-    repository: InMemoryBookingRepository, provider: FakeProvider, clock: Clock
+    repository: InMemoryBookingRepository,
+    provider: FakeProvider,
+    clock: Clock,
+    confirm_payment: ConfirmPayment,
 ) -> OpenBooking:
-    return make_open_booking(repository, provider, clock)
+    return make_open_booking(repository, provider, clock, confirm_payment)
 
 
 def make_confirm_payment(
@@ -89,17 +92,16 @@ def make_open_booking(
     repository: BookingRepository,
     provider: FakeProvider,
     clock: Clock,
+    confirm_payment: ConfirmPayment,
     settings: CheckoutSettings = SETTINGS,
     catalog: Catalog = CATALOG,
-    confirm_payment: ConfirmPayment | None = None,
 ) -> OpenBooking:
     return OpenBooking(
         repository=repository,
         provider=provider,
         catalog=catalog,
         settings=settings,
-        confirm_payment=confirm_payment
-        or make_confirm_payment(repository, provider, RecordingNotifier(), clock),
+        confirm_payment=confirm_payment,
         clock=clock,
         new_id=Ids(),
     )

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
@@ -11,6 +12,11 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from ritis_api.adapters.flitt.client import BASE_URL as FLITT_BASE_URL
 
 _LOOPBACK = frozenset({"127.0.0.1", "localhost", "::1"})
+# A secret is one token: no spaces or control characters anywhere. A value typed or piped into
+# `gcloud secrets versions add` easily ends with a newline, which would break a signature, a URL
+# or a header silently; the API refuses to start instead.
+_ONE_TOKEN = re.compile(r"^[!-~]+$")
+_BOT_TOKEN = re.compile(r"^\d+:[A-Za-z0-9_-]+$")
 
 
 class Settings(BaseSettings):
@@ -30,6 +36,10 @@ class Settings(BaseSettings):
     checkout_lifetime_seconds: int = Field(default=3600, ge=300, le=86400)
     recheck_interval_seconds: float = Field(default=5.0, ge=1, le=60)
     http_timeout_seconds: float = Field(default=10.0, gt=0, le=30)
+    # Requests a minute that may open an order at the payment provider, per instance.
+    booking_requests_per_minute: int = Field(default=30, ge=1, le=600)
+    # json on Cloud Run, where Cloud Logging reads the level from each line.
+    log_format: Literal["text", "json"] = "text"
     # Where bookings live: process memory for one local process, Firestore for Cloud Run. The
     # Firestore project comes from the environment (GOOGLE_CLOUD_PROJECT or the credentials).
     storage: Literal["memory", "firestore"] = "memory"
@@ -39,6 +49,20 @@ class Settings(BaseSettings):
     telegram_chat_id: int | None = None
     # What Cloud Scheduler presents to sweep undelivered notices; without it there is no sweep.
     sweep_token: SecretStr | None = Field(default=None, min_length=32)
+
+    @field_validator("flitt_secret_key", "telegram_bot_token", "sweep_token")
+    @classmethod
+    def _one_token(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is not None and not _ONE_TOKEN.fullmatch(value.get_secret_value()):
+            raise ValueError("must be one token without spaces or line breaks")
+        return value
+
+    @field_validator("telegram_bot_token")
+    @classmethod
+    def _bot_token_shape(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is not None and not _BOT_TOKEN.fullmatch(value.get_secret_value()):
+            raise ValueError("a Telegram bot token reads <digits>:<letters, digits, _ or ->")
+        return value
 
     @model_validator(mode="after")
     def _telegram_whole(self) -> Settings:
@@ -56,6 +80,9 @@ class Settings(BaseSettings):
             raise ValueError("in-memory storage on Cloud Run: set RITIS_STORAGE=firestore")
         if self.telegram_bot_token is None or self.sweep_token is None:
             raise ValueError("on Cloud Run the owner is told through Telegram, swept by Scheduler")
+        if self.log_format != "json":
+            # The alerts select errors by their level, and only a JSON line carries one.
+            raise ValueError("on Cloud Run logs are JSON: set RITIS_LOG_FORMAT=json")
         return self
 
     @model_validator(mode="after")

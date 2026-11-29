@@ -15,15 +15,22 @@ class DuplicateIdempotencyKeyError(Exception):
 
 
 class ConcurrentModificationError(Exception):
-    """The booking changed since it was read; re-read it and apply the change again."""
+    """The booking changed since it was read, or others kept writing it: read and try again."""
+
+
+class StorageUnavailableError(Exception):
+    """The store did not answer, or failed. Whether a write took effect is unknown: read again
+    before deciding anything."""
 
 
 class BookingRepository(Protocol):
+    """Any method may raise StorageUnavailableError."""
+
     def add(self, booking: Booking) -> None:
         """Store a new booking. Raises DuplicateIdempotencyKeyError if the key is taken.
 
         Raises ConcurrentModificationError if the store stayed too contended to write: the
-        caller may try again, as with save.
+        caller may try again.
         """
         ...
 
@@ -42,6 +49,7 @@ class BookingRepository(Protocol):
     def save(self, booking: Booking) -> None:
         """Store changes if nobody saved this booking since it was read.
 
-        Raises ConcurrentModificationError otherwise. On success bumps `booking.version`.
+        Raises ConcurrentModificationError otherwise, and when the store stayed too contended
+        to write. On success bumps `booking.version`.
         """
         ...

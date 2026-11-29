@@ -8,11 +8,10 @@ import httpx
 import pytest
 
 from ritis_api.adapters.telegram import TelegramNotifier
-from ritis_api.domain.booking import Booking, NoticeKind, OwnerNotice
-from ritis_api.domain.money import Currency, Money
+from ritis_api.domain.booking import Booking, Customer, NoticeKind, OwnerNotice
 from ritis_api.ports.notifications import NotifierError
-from tests.adapters.test_booking_repository import booking
 from tests.fakes import NOW
+from tests.support import booking
 
 TOKEN = "123456:bot-token-that-must-stay-secret"
 PAID = OwnerNotice(NoticeKind.PAID, NOW)
@@ -24,10 +23,9 @@ def notifier(handler: httpx.MockTransport) -> TelegramNotifier:
 
 def customer_booking() -> Booking:
     b = booking()
-    b.customer = type(b.customer)(
-        name="Анна <b>", contact="@anna", about="secret plans of the startup", links="https://x"
+    b.customer = Customer(
+        name="Anna <b>", contact="@anna", about="secret plans of the startup", links="https://x"
     )
-    b.price = Money(60000, Currency.GEL)
     return b
 
 
@@ -45,12 +43,8 @@ def test_sends_the_booking_to_the_owner_chat_as_plain_text() -> None:
     body = json.loads(request.content)
     assert body["chat_id"] == 42
     assert "parse_mode" not in body, "a customer's name must stay text, never markup"
-    text = body["text"]
-    for expected in ("a" * 32, "start", "600.00 GEL", "Анна <b>", "@anna", "ka"):
-        assert expected in text
-    # The privacy policy promises this channel only number, format, name and contact.
-    assert "secret plans" not in text
-    assert "https://x" not in text
+    # The privacy policy lists for this channel the number, the format, the name and the contact.
+    assert body["text"] == f"Оплачена бронь {'a' * 32}\nstart\nAnna <b> — @anna"
 
 
 def test_a_flag_carries_its_reason() -> None:
@@ -85,3 +79,16 @@ def test_an_unreachable_api_is_a_notifier_error_without_the_token() -> None:
     assert TOKEN not in str(caught.value)
     assert caught.value.__cause__ is None
     assert caught.value.__suppress_context__
+
+
+def test_a_refund_names_the_booking_and_the_customer() -> None:
+    texts: list[str] = []
+
+    def bot_api(request: httpx.Request) -> httpx.Response:
+        texts.append(json.loads(request.content)["text"])
+        return httpx.Response(200, json={"ok": True})
+
+    notice = OwnerNotice(NoticeKind.REFUNDED, NOW)
+    notifier(httpx.MockTransport(bot_api)).send(notice, customer_booking())
+
+    assert texts == [f"Деньги по брони {'a' * 32} возвращены\nstart\nAnna <b> — @anna"]

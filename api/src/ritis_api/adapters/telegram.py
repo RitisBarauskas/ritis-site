@@ -3,10 +3,12 @@
 The bot token is part of every request URL, so no URL may reach a log or an error: the
 composition root silences httpx's request log, and failures here name the error type only.
 Messages carry what the privacy policy lists for this channel: the booking number, the format,
-the name and the contact, never the description of the task.
+the name and the contact, and for a flag its reason; never the description of the task.
 """
 
 from __future__ import annotations
+
+from typing import assert_never
 
 import httpx
 
@@ -41,12 +43,13 @@ class TelegramNotifier:
 
 
 def message(notice: OwnerNotice, booking: Booking) -> str:
+    who = f"{booking.customer.name} — {booking.customer.contact}"
     match notice.kind:
         case NoticeKind.PAID:
-            return (
-                f"Оплачена бронь {booking.id}\n"
-                f"{booking.format} · {booking.price} · сайт на {booking.language}\n"
-                f"{booking.customer.name} — {booking.customer.contact}"
-            )
+            return f"Оплачена бронь {booking.id}\n{booking.format}\n{who}"
+        case NoticeKind.REFUNDED:
+            return f"Деньги по брони {booking.id} возвращены\n{booking.format}\n{who}"
         case NoticeKind.NEEDS_REVIEW:
             return f"Бронь {booking.id} ждёт проверки\n{notice.reason}"
+        case _:
+            assert_never(notice.kind)

@@ -165,8 +165,9 @@ test.describe('оплата из окна брони', () => {
   });
 
   test('слишком много запросов: своё сообщение, и можно повторить', async ({ page }) => {
+    // As Cloud Run answers when every instance is busy: its own page, not the API's JSON.
     await page.route('**/api/bookings', (route) =>
-      route.fulfill({ status: 429, json: { detail: 'too_many_requests' } }),
+      route.fulfill({ status: 429, contentType: 'text/html', body: '<html>Rate exceeded.</html>' }),
     );
     await openDialog(page);
     await fillForm(page);

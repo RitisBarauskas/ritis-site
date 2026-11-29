@@ -83,7 +83,7 @@ const MUTATIONS = [
   // What each failure of the API turns into.
   M(API, "if (status === 422 && Array.isArray(detail)) return 'invalid';", "if (false) return 'invalid';", 'API не принял анкету'),
   M(API, "['payment_provider_unavailable', 'provider_down'],", '', 'сбой платёжного сервиса'),
-  M(API, "['too_many_requests', 'rate_limited'],", '', 'слишком много запросов'),
+  M(API, "if (status === 429) return 'rate_limited';", '', 'слишком много запросов'),
   M(API, "new BookingApiError(timedOut ? 'timeout' : 'network');", "new BookingApiError('server');", 'нет связи с сервером'),
   M(API, "new BookingApiError(timedOut ? 'timeout' : 'network');", "new BookingApiError('network');", 'API молчит'),
   M(API, "if (typeof detail === 'string')", "if (status === 404) return 'not_found'; if (typeof detail === 'string')", 'по адресу API ничего нет'),

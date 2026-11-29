@@ -45,7 +45,6 @@ const FAILURE_BY_DETAIL: ReadonlyMap<string, Failure> = new Map([
   ['booking_conflict', 'conflict'],
   ['booking_busy', 'conflict'],
   ['payment_provider_unavailable', 'provider_down'],
-  ['too_many_requests', 'rate_limited'],
 ]);
 
 const TIMEOUT_MS = 20_000;
@@ -119,6 +118,8 @@ export class BookingApi {
 }
 
 function failureIn(status: number, body: unknown): Failure {
+  // Busy means the same whoever says it: Cloud Run answers 429 itself when every instance is.
+  if (status === 429) return 'rate_limited';
   const detail = (body as { detail?: unknown } | null)?.detail;
   if (typeof detail === 'string') return FAILURE_BY_DETAIL.get(detail) ?? 'server';
   // FastAPI's own validation answer: a list of the fields that failed.

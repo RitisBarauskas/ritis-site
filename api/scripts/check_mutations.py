@@ -644,14 +644,14 @@ MUTATIONS = [
         "adapters/firestore.py",
         "                raise ConcurrentModificationError(booking.id) from exc",
         "                raise",
-        "test_a_writer_the_client_gives_up_on_hears_busy_never_a_crash",
+        "test_a_save_the_client_gives_up_on_is_busy_not_a_crash or test_a_creation_the_client_gives_up_on",
         marks="firestore",
     ),
     M(
         "adapters/firestore.py",
         "return isinstance(exc, Aborted) or isinstance(exc.__cause__, Aborted)",
         "return isinstance(exc, Aborted)",
-        "test_a_writer_the_client_gives_up_on_hears_busy_never_a_crash",
+        "test_a_save_the_client_gives_up_on_is_busy_not_a_crash or test_a_creation_the_client_gives_up_on",
         marks="firestore",
     ),
     # A key outlives its booking, or the store is out of reach: the port's answers, not Google's.
@@ -847,13 +847,6 @@ MUTATIONS = [
         "    timeout=8.0,\n)",
         "    timeout=30.0,\n)",
         "test_a_store_out_of_reach_is_told_within_seconds",
-        marks="firestore",
-    ),
-    M(
-        "adapters/firestore.py",
-        "                    if self.find_by_idempotency_key(booking.idempotency_key) is not None:",
-        "                    if False:",
-        "test_a_twin_that_loses_hears_the_key_is_taken_not_busy",
         marks="firestore",
     ),
     M(

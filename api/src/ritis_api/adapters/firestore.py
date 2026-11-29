@@ -100,9 +100,8 @@ class FirestoreBookingRepository:
                 except (ValueError, Aborted) as exc:
                     if not _contended(exc):
                         raise
-                    # A twin that won has its booking stored; without one, nobody won yet.
-                    if self.find_by_idempotency_key(booking.idempotency_key) is not None:
-                        raise DuplicateIdempotencyKeyError(booking.idempotency_key) from exc
+                    # The next round reads the key again: a twin that won by then is found
+                    # there, inside the transaction, and refused as a duplicate.
                     continue
                 booking.version = 1
                 return

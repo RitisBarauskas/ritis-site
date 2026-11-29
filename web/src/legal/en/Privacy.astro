@@ -5,7 +5,7 @@ import { links, merchant } from '../../site.config';
 
 const { merchantName, country } = contentIn('en').legal;
 ---
-<Legal title="Privacy policy" description="What data ritis.dev collects, why, and how it handles it." revised="2026-11-27">
+<Legal title="Privacy policy" description="What data ritis.dev collects, why, and how it handles it." revised="2026-11-29">
   <h2>Who processes the data</h2>
   <p>{merchantName}, {country}, identification number {merchant.registryId} — the Contractor under the <a href="/en/offer/">public offer</a>, “we” below. Questions about data go to <a href={`mailto:${links.email}`}>{links.email}</a>.</p>
 
@@ -34,7 +34,7 @@ const { merchantName, country } = contentIn('en').legal;
   <ul>
     <li><b>Flitt</b> (Georgia) — accepting payments and refunding money: the amount, the order description and your email if you gave one;</li>
     <li><b>Google</b> — hosting of the site and its server side (Firebase Hosting, Google Cloud, booking data stored in a European Union region), Google Meet video calls and email;</li>
-    <li><b>Telegram and other messengers</b> — correspondence with you if you chose that channel, and notifications to us about new bookings: the booking number, the format, the name and contact from the form;</li>
+    <li><b>Telegram and other messengers</b> — correspondence with you if you chose that channel, and notifications to us about payments and refunds of bookings: the booking number, the format, the name and contact from the form, as well as about bookings that need a manual check: the booking number and the reason;</li>
     <li><b>development services and AI models</b> — repository hosting, CI and the AI models used in the work on the order, under the rules of clause 9.2 of the <a href="/en/offer/">offer</a>;</li>
     <li><b>banks and payment systems</b> — if you dispute a payment: details of the order, the correspondence and the delivery of the work.</li>
   </ul>
@@ -44,7 +44,8 @@ const { merchantName, country } = contentIn('en').legal;
   <ul>
     <li>Booking, payment and refund details, the consent, the correspondence and the history of delivering the work, including copies of the delivered commits — as long as tax records require, and at least 3 years after the order is completed: that is how long the periods for claims and disputes run.</li>
     <li>Copies of your materials — up to 30 days after the work is completed; the Result itself stays in your repository.</li>
-    <li>Booking forms that were never paid for — 30 days.</li>
+    <li>Booking forms that were never paid for — 30 days after the last attempt to pay.</li>
+    <li>Backups of booking data — up to 7 days; after that, deleted data no longer remains in them either.</li>
     <li>Server logs — for a limited time, as the hosting is set up.</li>
   </ul>
 

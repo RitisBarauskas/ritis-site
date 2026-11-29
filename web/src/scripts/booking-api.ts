@@ -33,6 +33,7 @@ export type Failure =
   | 'not_found'
   | 'conflict'
   | 'provider_down'
+  | 'rate_limited'
   | 'timeout'
   | 'network'
   | 'server';
@@ -44,6 +45,7 @@ const FAILURE_BY_DETAIL: ReadonlyMap<string, Failure> = new Map([
   ['booking_conflict', 'conflict'],
   ['booking_busy', 'conflict'],
   ['payment_provider_unavailable', 'provider_down'],
+  ['too_many_requests', 'rate_limited'],
 ]);
 
 const TIMEOUT_MS = 20_000;

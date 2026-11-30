@@ -17,6 +17,7 @@
   - `src/assets/img/` — фото; Astro сжимает их в AVIF/WebP под нужные размеры.
   - `tests/e2e/` — браузерные тесты на Playwright.
 - `api/` — бронь и оплата на FastAPI, подробности в [api/README.md](api/README.md).
+- `infra/` — Terraform для Google Cloud: Firestore, Cloud Run, секреты, периодическая сверка оплат и досылка уведомлений, оповещения и бюджет; первый запуск, выпуск новой версии, откат, смена секретов и переход на боевой мерчант — в [infra/README.md](infra/README.md).
 - `shared/catalog.json` — форматы и цены: по ним собирается сайт, а API берёт цену брони и текст заказа для Flitt на языке брони.
 
 ## Локально: сайт

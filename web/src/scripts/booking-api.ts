@@ -33,6 +33,7 @@ export type Failure =
   | 'not_found'
   | 'conflict'
   | 'provider_down'
+  | 'rate_limited'
   | 'timeout'
   | 'network'
   | 'server';
@@ -117,6 +118,8 @@ export class BookingApi {
 }
 
 function failureIn(status: number, body: unknown): Failure {
+  // Busy means the same whoever says it: Cloud Run answers 429 itself when every instance is.
+  if (status === 429) return 'rate_limited';
   const detail = (body as { detail?: unknown } | null)?.detail;
   if (typeof detail === 'string') return FAILURE_BY_DETAIL.get(detail) ?? 'server';
   // FastAPI's own validation answer: a list of the fields that failed.

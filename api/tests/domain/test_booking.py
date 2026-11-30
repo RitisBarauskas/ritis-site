@@ -1,10 +1,18 @@
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 
-from ritis_api.domain.booking import Booking, BookingFormat, BookingStatus, Customer, Language
+from ritis_api.domain.booking import (
+    Booking,
+    BookingFormat,
+    BookingStatus,
+    Customer,
+    Language,
+    NoticeKind,
+    OwnerNotice,
+)
 from ritis_api.domain.errors import BookingError
 from ritis_api.domain.identifiers import BookingId, OrderId
 from ritis_api.domain.money import Currency, Money
@@ -244,3 +252,162 @@ class TestRefunds:
         booking = paid_booking()
         booking.apply_report(O1, Charged(Money(20000, Currency.USD), Money(100, Currency.USD)), NOW)
         assert status(booking) is BookingStatus.NEEDS_REVIEW
+
+
+# --- retention: the privacy policy keeps an unpaid booking's form for 30 days ----------------
+
+
+def test_a_booking_nobody_paid_for_goes_after_thirty_days() -> None:
+    booking = with_checkout(new_booking(), O1)
+
+    booking.apply_report(O1, DECLINED, NOW)
+
+    assert booking.discard_after == NOW + timedelta(days=30)
+
+
+def test_a_late_try_to_pay_moves_the_deletion_date() -> None:
+    # Declined on the first day, tried again on the 29th: the booking must outlive the checkout,
+    # or the payment would land on a booking deleted meanwhile.
+    booking = with_checkout(new_booking(), O1)
+    booking.apply_report(O1, DECLINED, NOW)
+    late = NOW + timedelta(days=29)
+
+    booking.start_attempt(O2, "fake", late)
+
+    assert booking.discard_after == late + timedelta(days=30)
+
+
+def test_a_booking_that_took_money_is_kept() -> None:
+    booking = with_checkout(new_booking(), O1)
+
+    booking.apply_report(O1, charged(refunded=PRICE), NOW)
+
+    # Refunded in full, yet money moved: records and disputes need the booking.
+    assert booking.status is BookingStatus.REFUNDED
+    assert booking.discard_after is None
+
+
+# --- owner notices: stored with the booking, so none is lost when the messenger is down ------
+
+
+def test_a_payment_leaves_one_notice_for_the_owner() -> None:
+    booking = with_checkout(new_booking(), O1)
+
+    booking.apply_report(O1, charged(), NOW)
+    booking.apply_report(O1, charged(), NOW)
+
+    assert booking.unsent_notices == [OwnerNotice(NoticeKind.PAID, NOW)], "a repeat is no news"
+
+
+def test_a_partial_refund_leaves_a_notice_each_time_more_goes_back() -> None:
+    booking = with_checkout(new_booking(), O1)
+    booking.apply_report(O1, charged(), NOW)
+
+    booking.apply_report(O1, charged(refunded=eur(5000)), NOW)
+    booking.apply_report(O1, charged(refunded=eur(5000)), NOW)  # a repeat: no news
+    booking.apply_report(O1, charged(refunded=eur(8000)), NOW)
+
+    assert booking.status is BookingStatus.PAID, "partly refunded is still paid"
+    assert [n.kind for n in booking.unsent_notices] == [
+        NoticeKind.PAID,
+        NoticeKind.REFUNDED,
+        NoticeKind.REFUNDED,
+    ]
+
+
+def test_an_open_payment_counts_from_its_try_until_it_is_settled() -> None:
+    booking = new_booking()
+    assert booking.payment_open_as_of is None, "no checkout yet: nothing to pay through"
+
+    booking = with_checkout(booking, O1)
+    attempt = booking.current_attempt
+    assert attempt is not None
+    assert booking.payment_open_as_of == attempt.created_at
+
+    booking.apply_report(O1, charged(), NOW)
+    assert booking.payment_open_as_of is None
+
+
+def test_each_new_problem_leaves_a_notice_with_its_reason() -> None:
+    booking = with_checkout(new_booking(), O1)
+
+    booking.apply_report(O1, charged(eur(30000)), NOW)
+    first = booking.review_reason
+    booking.apply_report(O1, charged(eur(30000), refunded=eur(30001)), NOW)
+    booking.apply_report(O1, charged(eur(30000), refunded=eur(30001)), NOW)  # a repeat: no news
+
+    assert booking.unsent_notices == [
+        OwnerNotice(NoticeKind.NEEDS_REVIEW, NOW, first),
+        OwnerNotice(NoticeKind.REFUNDED, NOW),  # money went back, more than came: both
+        OwnerNotice(NoticeKind.NEEDS_REVIEW, NOW, booking.review_reason),
+    ]
+    assert first != booking.review_reason
+
+
+def test_a_failed_payment_leaves_no_notice() -> None:
+    booking = with_checkout(new_booking(), O1)
+
+    booking.apply_report(O1, DECLINED, NOW)
+
+    assert booking.unsent_notices == []
+
+
+def test_a_sent_notice_leaves_the_booking() -> None:
+    booking = with_checkout(new_booking(), O1)
+    booking.apply_report(O1, charged(), NOW)
+    (notice,) = booking.unsent_notices
+
+    booking.notice_sent(notice)
+    booking.notice_sent(notice)  # sent by a concurrent run as well: nothing to do
+
+    assert booking.unsent_notices == []
+
+
+def test_money_that_came_and_went_leaves_a_refund_notice() -> None:
+    # The first report already says charged and returned in full: no payment notice, yet the
+    # owner must hear of it, all the more when the return was not theirs.
+    booking = with_checkout(new_booking(), O1)
+
+    booking.apply_report(O1, charged(refunded=PRICE), NOW)
+    booking.apply_report(O1, charged(refunded=PRICE), NOW)
+
+    assert booking.status is BookingStatus.REFUNDED
+    assert booking.unsent_notices == [OwnerNotice(NoticeKind.REFUNDED, NOW)]
+
+
+def test_a_paid_booking_refunded_later_leaves_both_notices() -> None:
+    booking = with_checkout(new_booking(), O1)
+    booking.apply_report(O1, charged(), NOW)
+
+    booking.apply_report(O1, charged(refunded=PRICE), NOW)
+
+    assert [n.kind for n in booking.unsent_notices] == [NoticeKind.PAID, NoticeKind.REFUNDED]
+
+
+def test_a_look_that_found_no_outcome_moves_the_open_payment_on() -> None:
+    booking = with_checkout(new_booking(), O1)
+    later = NOW + timedelta(hours=2)
+
+    assert booking.looked_at_open_payment(O1, later) is True
+    assert booking.payment_open_as_of == later
+    assert booking.looked_at_open_payment(OrderId("not-the-open-one"), later) is False
+
+
+def test_an_order_the_provider_lost_is_flagged_and_still_kept_only_thirty_days() -> None:
+    booking = with_checkout(new_booking(), O1)
+
+    assert booking.report_order_lost(O1, NOW) is True
+
+    assert booking.status is BookingStatus.NEEDS_REVIEW
+    assert [n.kind for n in booking.unsent_notices] == [NoticeKind.NEEDS_REVIEW]
+    assert booking.payment_open_as_of is None, "out of the sweep's queue"
+    assert booking.discard_after is not None, "no money moved: the privacy policy's 30 days"
+
+
+def test_once_money_moved_the_booking_is_kept_whatever_its_status() -> None:
+    refunded_unpaid = with_checkout(new_booking(), O1)
+    refunded_unpaid.apply_report(O1, charged(refunded=PRICE), NOW)
+    flagged = flagged_booking()
+
+    assert refunded_unpaid.discard_after is None
+    assert flagged.discard_after is None

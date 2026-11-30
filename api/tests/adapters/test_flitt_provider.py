@@ -229,3 +229,12 @@ class TestReport:
     def test_recorded_unknown_order(self) -> None:
         with pytest.raises(OrderNotFoundError):
             provider_answering(replying(recorded("status_not_found"))).report(RECORDED_ORDER)
+
+
+@pytest.mark.parametrize(("merchant_id", "name"), [(1549901, "flitt-test"), (1234567, "flitt")])
+def test_the_test_merchant_is_a_provider_of_its_own(merchant_id: int, name: str) -> None:
+    # Its orders are then never read with a live merchant's key (ConfirmPayment._holds), and its
+    # payments never read as money (the owner's notices).
+    provider = FlittPaymentProvider.connect(httpx.Client(), merchant_id=merchant_id, secret_key="k")
+
+    assert provider.name == name

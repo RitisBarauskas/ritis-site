@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Protocol
 
 from ritis_api.domain.booking import Booking
@@ -15,12 +16,23 @@ class DuplicateIdempotencyKeyError(Exception):
 
 
 class ConcurrentModificationError(Exception):
-    """The booking changed since it was read; re-read it and apply the change again."""
+    """The booking changed since it was read, or others kept writing it: read and try again."""
+
+
+class StorageUnavailableError(Exception):
+    """The store did not answer, or failed. Whether a write took effect is unknown: read again
+    before deciding anything."""
 
 
 class BookingRepository(Protocol):
+    """Any method may raise StorageUnavailableError."""
+
     def add(self, booking: Booking) -> None:
-        """Store a new booking. Raises DuplicateIdempotencyKeyError if the key is taken."""
+        """Store a new booking. Raises DuplicateIdempotencyKeyError if the key is taken.
+
+        Raises ConcurrentModificationError if the store stayed too contended to write: the
+        caller may try again.
+        """
         ...
 
     def get(self, booking_id: BookingId) -> Booking:
@@ -31,9 +43,19 @@ class BookingRepository(Protocol):
 
     def find_by_order_id(self, order_id: OrderId) -> Booking | None: ...
 
+    def with_unsent_notices(self, limit: int) -> list[Booking]:
+        """Up to `limit` bookings that keep owner notices not yet delivered."""
+        ...
+
+    def with_open_payments_older_than(self, cutoff: datetime, limit: int) -> list[Booking]:
+        """Up to `limit` bookings whose open payment was last known open before `cutoff`
+        (Booking.payment_open_as_of), the longest unseen first."""
+        ...
+
     def save(self, booking: Booking) -> None:
         """Store changes if nobody saved this booking since it was read.
 
-        Raises ConcurrentModificationError otherwise. On success bumps `booking.version`.
+        Raises ConcurrentModificationError otherwise, and when the store stayed too contended
+        to write. On success bumps `booking.version`.
         """
         ...

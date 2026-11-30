@@ -3,6 +3,7 @@ from __future__ import annotations
 import copy
 import threading
 from collections.abc import Callable
+from datetime import datetime
 
 from ritis_api.domain.booking import Booking
 from ritis_api.domain.identifiers import BookingId, OrderId
@@ -46,6 +47,21 @@ class InMemoryBookingRepository:
     def find_by_order_id(self, order_id: OrderId) -> Booking | None:
         with self._lock:
             return self._find(lambda b: any(a.order_id == order_id for a in b.attempts))
+
+    def with_unsent_notices(self, limit: int) -> list[Booking]:
+        with self._lock:
+            found = [b for b in self._bookings.values() if b.unsent_notices][:limit]
+            return [copy.deepcopy(b) for b in found]
+
+    def with_open_payments_older_than(self, cutoff: datetime, limit: int) -> list[Booking]:
+        with self._lock:
+            due = [
+                (seen, b)
+                for b in self._bookings.values()
+                if (seen := b.payment_open_as_of) is not None and seen < cutoff
+            ]
+            due.sort(key=lambda pair: pair[0])
+            return [copy.deepcopy(b) for _, b in due[:limit]]
 
     def save(self, booking: Booking) -> None:
         with self._lock:

@@ -8,7 +8,11 @@ from ritis_api.app.open_booking import IdempotencyKeyReusedError
 from ritis_api.domain.errors import BookingError
 from ritis_api.http.errors import install_error_handlers
 from ritis_api.ports.payments import PaymentProviderError
-from ritis_api.ports.storage import BookingNotFoundError, ConcurrentModificationError
+from ritis_api.ports.storage import (
+    BookingNotFoundError,
+    ConcurrentModificationError,
+    StorageUnavailableError,
+)
 
 
 # The site tells failures apart by these codes (web/src/scripts/booking-api.ts), so renaming
@@ -21,8 +25,9 @@ from ritis_api.ports.storage import BookingNotFoundError, ConcurrentModification
         (BookingError("cannot be paid in paid"), 409, "booking_conflict"),
         (ConcurrentModificationError("b1"), 409, "booking_busy"),
         (PaymentProviderError("timeout"), 502, "payment_provider_unavailable"),
+        (StorageUnavailableError("ServiceUnavailable"), 503, "storage_unavailable"),
     ],
-    ids=["not-found", "key-reused", "conflict", "busy", "provider-down"],
+    ids=["not-found", "key-reused", "conflict", "busy", "provider-down", "storage-down"],
 )
 def test_each_failure_has_a_stable_code_and_no_internals(
     error: Exception, status: int, detail: str

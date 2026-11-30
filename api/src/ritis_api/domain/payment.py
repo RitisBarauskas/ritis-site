@@ -65,6 +65,8 @@ class PaymentAttempt:
     checkout_url: str | None = None
     # For finding the payment in the provider's merchant portal.
     provider_payment_id: str | None = None
+    # When the provider was last asked about this open order and gave no outcome.
+    checked_at: datetime | None = None
 
     @property
     def is_open(self) -> bool:

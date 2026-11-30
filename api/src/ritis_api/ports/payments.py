@@ -43,7 +43,10 @@ class PaymentProvider(Protocol):
 
     @property
     def name(self) -> str:
-        """Stored on every attempt: an order is settled only with the provider that holds it."""
+        """Stored on every attempt: an order is settled only with the provider that holds it.
+
+        A test account of a provider is a provider of its own, under its own name.
+        """
         ...
 
     def open_checkout(self, request: CheckoutRequest) -> Checkout: ...

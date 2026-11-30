@@ -164,6 +164,21 @@ test.describe('оплата из окна брони', () => {
     expect(keys[1]).toBe(keys[0]);
   });
 
+  test('слишком много запросов: своё сообщение, и можно повторить', async ({ page }) => {
+    // As Cloud Run answers when every instance is busy: its own page, not the API's JSON.
+    await page.route('**/api/bookings', (route) =>
+      route.fulfill({ status: 429, contentType: 'text/html', body: '<html>Rate exceeded.</html>' }),
+    );
+    await openDialog(page);
+    await fillForm(page);
+    await agree(page);
+
+    await page.locator('#book-submit').click();
+
+    await expect(page.locator('#book-error')).toHaveText(/Сейчас слишком много запросов/);
+    await expect(page.locator('#book-submit')).toBeEnabled();
+  });
+
   test('исправленная после сбоя анкета уходит с новым ключом', async ({ page }) => {
     const keys: string[] = [];
     await page.route('**/api/bookings', (route) => {

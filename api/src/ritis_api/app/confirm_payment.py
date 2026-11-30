@@ -1,21 +1,22 @@
 """Recording what the provider says about an order.
 
 Every trigger ends here: the provider's notification, the customer's booking page asking, a
-retry. Repeating a confirmation is harmless.
+repeated request, the periodic sweep. Repeating a confirmation is harmless.
 """
 
 from __future__ import annotations
 
 import logging
 import threading
+from collections.abc import Callable
 from datetime import datetime, timedelta
 
+from ritis_api.app.deliver_notices import DeliverNotices
 from ritis_api.app.runtime import Clock
-from ritis_api.domain.booking import Booking, BookingStatus
+from ritis_api.domain.booking import Booking
 from ritis_api.domain.identifiers import BookingId, OrderId
 from ritis_api.domain.payment import PaymentAttempt
-from ritis_api.ports.notifications import Notifier
-from ritis_api.ports.payments import PaymentProvider, PaymentProviderError
+from ritis_api.ports.payments import OrderNotFoundError, PaymentProvider, PaymentProviderError
 from ritis_api.ports.storage import BookingRepository, ConcurrentModificationError
 
 log = logging.getLogger(__name__)
@@ -33,13 +34,13 @@ class ConfirmPayment:
         *,
         repository: BookingRepository,
         provider: PaymentProvider,
-        notifier: Notifier,
+        notices: DeliverNotices,
         clock: Clock,
         recheck_interval: timedelta,
     ) -> None:
         self._repository = repository
         self._provider = provider
-        self._notifier = notifier
+        self._notices = notices
         self._clock = clock
         self._rechecks = _RecheckGate(clock, recheck_interval)
 
@@ -49,24 +50,62 @@ class ConfirmPayment:
             raise UnknownOrderError(order_id)
         return self._settle(booking, order_id)
 
-    def refresh(self, booking_id: BookingId) -> Booking:
-        """Re-check the open payment of a booking, at most once per interval per order.
+    def reread(self, booking_id: BookingId) -> Booking:
+        """Read the open payment of a booking from the provider and record what it says.
 
-        The booking page polls this; the provider's notification remains the main path.
+        Raises PaymentProviderError when the provider cannot answer.
         """
         booking = self._repository.get(booking_id)
-        attempt = booking.current_attempt
-        if booking.status is not BookingStatus.AWAITING_PAYMENT or not (
-            attempt and attempt.is_open and self._holds(attempt)
-        ):
-            return booking
-        if not self._rechecks.admit(attempt.order_id):
+        attempt = self._open_attempt(booking)
+        return booking if attempt is None else self._settle(booking, attempt.order_id)
+
+    def refresh(self, booking_id: BookingId) -> Booking:
+        """As reread, for the booking page's poll: at most one provider read per order and
+        interval, and a provider out of reach leaves the booking as stored, for the page to ask
+        again. The provider's notification remains the main path."""
+        booking = self._repository.get(booking_id)
+        attempt = self._open_attempt(booking)
+        if attempt is None or not self._rechecks.admit(attempt.order_id):
             return booking
         try:
             return self._settle(booking, attempt.order_id)
         except PaymentProviderError:
-            log.warning("could not re-check order %s", attempt.order_id, exc_info=True)
+            log.warning("could not re-check the payment of booking %s", booking_id, exc_info=True)
             return booking
+
+    def reconcile(self, booking_id: BookingId) -> Booking:
+        """For the sweep: read an open payment whose checkout has outlived its lifetime.
+
+        An order still open, or one the provider could not be asked about, is marked as looked
+        at, so later runs take the others first. An order the provider does not know is flagged
+        for a human. Raises PaymentProviderError, once the mark is stored, when the provider
+        failed.
+        """
+        booking = self._repository.get(booking_id)
+        attempt = booking.open_attempt
+        if attempt is None:
+            return booking
+        order_id = attempt.order_id
+
+        def looked_at(b: Booking) -> bool:
+            return b.looked_at_open_payment(order_id, self._clock())
+
+        if not self._holds(attempt):
+            return self._record(booking, looked_at)
+        try:
+            report = self._provider.report(order_id)
+        except OrderNotFoundError:
+            return self._record(booking, lambda b: b.report_order_lost(order_id, self._clock()))
+        except PaymentProviderError:
+            self._record(booking, looked_at)
+            raise
+        return self._record(
+            booking, lambda b: b.apply_report(order_id, report, self._clock()) or looked_at(b)
+        )
+
+    def _open_attempt(self, booking: Booking) -> PaymentAttempt | None:
+        attempt = booking.open_attempt
+        return attempt if attempt and self._holds(attempt) else None
 
     def _holds(self, attempt: PaymentAttempt) -> bool:
         """Only the provider that holds an order may settle it."""
@@ -74,30 +113,21 @@ class ConfirmPayment:
 
     def _settle(self, booking: Booking, order_id: OrderId) -> Booking:
         report = self._provider.report(order_id)
+        return self._record(booking, lambda b: b.apply_report(order_id, report, self._clock()))
+
+    def _record(self, booking: Booking, change: Callable[[Booking], bool]) -> Booking:
         for _ in range(self._SAVE_ATTEMPTS):
-            before = (booking.status, booking.review_reason)
-            if not booking.apply_report(order_id, report, self._clock()):
+            if not change(booking):
                 return booking
             try:
                 self._repository.save(booking)
             except ConcurrentModificationError:
-                # Someone else changed the booking; apply the same report to their version.
+                # Someone else changed the booking; make the same change to their version.
                 booking = self._repository.get(booking.id)
                 continue
-            self._announce(*before, booking)
-            return booking
+            # The change and its notices are stored together; delivery comes after.
+            return self._notices.deliver(booking)
         raise ConcurrentModificationError(booking.id)
-
-    def _announce(self, status: BookingStatus, reason: str | None, booking: Booking) -> None:
-        # A failed notification must not undo a recorded payment. Guaranteed delivery (an
-        # outbox) arrives with the Telegram notifier.
-        try:
-            if booking.status is BookingStatus.PAID and status is not BookingStatus.PAID:
-                self._notifier.booking_paid(booking)
-            elif booking.status is BookingStatus.NEEDS_REVIEW and booking.review_reason != reason:
-                self._notifier.booking_needs_review(booking)
-        except Exception:
-            log.exception("notification failed for booking %s", booking.id)
 
 
 class _RecheckGate:

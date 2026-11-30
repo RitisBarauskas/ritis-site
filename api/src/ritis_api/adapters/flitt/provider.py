@@ -5,7 +5,7 @@ from typing import Any
 
 import httpx
 
-from ritis_api.adapters.flitt.client import BASE_URL, FlittClient
+from ritis_api.adapters.flitt.client import BASE_URL, TEST_MERCHANT_ID, FlittClient
 from ritis_api.adapters.flitt.signature import FlittSigner
 from ritis_api.domain.identifiers import OrderId
 from ritis_api.domain.money import Currency, Money
@@ -20,22 +20,26 @@ _NOT_CHARGED = {
     "expired": Outcome.EXPIRED,
 }
 _CHARGED = frozenset({"approved", "reversed"})
+PROVIDER = "flitt"
+TEST_PROVIDER = "flitt-test"
 
 
 class FlittPaymentProvider:
     """PaymentProvider over Flitt's hosted checkout (https://docs.flitt.com/api/)."""
 
-    name = "flitt"
-
-    def __init__(self, client: FlittClient) -> None:
+    def __init__(self, client: FlittClient, *, name: str = PROVIDER) -> None:
         self._client = client
+        self.name = name
 
     @classmethod
     def connect(
         cls, http: httpx.Client, *, merchant_id: int, secret_key: str, base_url: str = BASE_URL
     ) -> FlittPaymentProvider:
         signer = FlittSigner(secret_key)
-        return cls(FlittClient(http, merchant_id=merchant_id, signer=signer, base_url=base_url))
+        client = FlittClient(http, merchant_id=merchant_id, signer=signer, base_url=base_url)
+        # The test merchant is a provider of its own: its orders are never read with a live
+        # merchant's key, and its payments never read as money.
+        return cls(client, name=TEST_PROVIDER if merchant_id == TEST_MERCHANT_ID else PROVIDER)
 
     def open_checkout(self, request: CheckoutRequest) -> Checkout:
         fields: dict[str, object] = {

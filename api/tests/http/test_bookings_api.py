@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+from collections.abc import Iterator
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 
+from ritis_api.http.limits import MAX_BODY_BYTES
 from ritis_api.ports.payments import PaymentProviderError
 from tests.fakes import FakeProvider
 from tests.http.conftest import FORM, KEY, create, last_order
@@ -133,3 +135,63 @@ def test_no_public_api_docs(client: TestClient) -> None:
     assert client.get("/api/health").json() == {"status": "ok"}
     for path in ("/docs", "/redoc", "/openapi.json"):
         assert client.get(path).status_code == 404
+
+
+def test_no_answer_of_the_api_may_be_cached(client: TestClient) -> None:
+    # Firebase Hosting caches what is allowed to be cached; a booking's state never is.
+    booking = create(client)
+    answers = [
+        client.get(f"/api/bookings/{booking['id']}"),
+        client.get(f"/api/bookings/{'f' * 32}"),
+        client.get("/api/payments/flitt/return"),
+        client.get("/api/health"),
+        client.post("/api/bookings", json={}, headers=KEY),
+    ]
+
+    assert [a.headers.get("cache-control") for a in answers] == ["no-store"] * len(answers)
+
+
+def test_an_invalid_form_is_answered_without_echoing_it(client: TestClient) -> None:
+    secret = "my-startup-plan-" * 20
+
+    answer = client.post("/api/bookings", json={**FORM, "name": secret}, headers=KEY)
+
+    assert answer.status_code == 422
+    assert "my-startup-plan" not in answer.text
+    assert answer.json()["detail"] == [{"loc": ["body", "name"], "type": "string_too_long"}]
+
+
+def test_a_body_too_large_is_refused_before_any_route(
+    client: TestClient, provider: FakeProvider
+) -> None:
+    huge = {**FORM, "about": "x" * (MAX_BODY_BYTES + 1)}
+
+    answer = client.post("/api/bookings", json=huge, headers=KEY)
+
+    assert (answer.status_code, answer.json()) == (413, {"detail": "request_too_large"})
+    assert answer.headers["cache-control"] == "no-store"
+    assert provider.checkout_requests == []
+
+
+def test_a_body_streamed_without_a_length_is_counted(client: TestClient) -> None:
+    def chunks() -> Iterator[bytes]:
+        for _ in range(MAX_BODY_BYTES // 1024 + 2):
+            yield b"x" * 1024
+
+    answer = client.post(
+        "/api/bookings", content=chunks(), headers={**KEY, "Content-Type": "application/json"}
+    )
+
+    assert answer.status_code == 413
+
+
+def test_a_crash_is_answered_plainly_and_never_cached(client: TestClient) -> None:
+    def boom() -> None:
+        raise RuntimeError("a bug")
+
+    client.app.add_api_route("/api/boom", boom)  # type: ignore[attr-defined]
+
+    answer = client.get("/api/boom")
+
+    assert (answer.status_code, answer.json()) == (500, {"detail": "internal_error"})
+    assert answer.headers["cache-control"] == "no-store"

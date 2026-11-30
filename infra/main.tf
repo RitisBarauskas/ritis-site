@@ -1,0 +1,417 @@
+locals {
+  services = [
+    "artifactregistry.googleapis.com",
+    "billingbudgets.googleapis.com",
+    "cloudresourcemanager.googleapis.com",
+    "cloudscheduler.googleapis.com",
+    "firebaserules.googleapis.com",
+    "firestore.googleapis.com",
+    "iam.googleapis.com",
+    "logging.googleapis.com",
+    "monitoring.googleapis.com",
+    "run.googleapis.com",
+    "secretmanager.googleapis.com",
+  ]
+  # Values are added by the owner with gcloud (infra/README.md), never through Terraform.
+  secrets = {
+    flitt_secret_key   = "flitt-secret-key"
+    telegram_bot_token = "telegram-bot-token"
+    sweep_token        = "sweep-token"
+  }
+}
+
+resource "google_project_service" "this" {
+  for_each           = toset(local.services)
+  service            = each.value
+  disable_on_destroy = false
+}
+
+# --- images ---------------------------------------------------------------------------------
+
+resource "google_artifact_registry_repository" "api" {
+  repository_id = "api"
+  location      = var.region
+  format        = "DOCKER"
+
+  cleanup_policies {
+    id     = "keep-recent"
+    action = "KEEP"
+    most_recent_versions {
+      keep_count = 10
+    }
+  }
+  cleanup_policies {
+    id     = "drop-old"
+    action = "DELETE"
+    condition {
+      older_than = "2592000s" # 30 days; the ten most recent stay regardless
+    }
+  }
+
+  depends_on = [google_project_service.this]
+}
+
+# --- bookings -------------------------------------------------------------------------------
+
+# Its location cannot change later: the EU, as the privacy policy states.
+resource "google_firestore_database" "default" {
+  name                    = "(default)"
+  location_id             = var.region
+  type                    = "FIRESTORE_NATIVE"
+  delete_protection_state = "DELETE_PROTECTION_ENABLED"
+  deletion_policy         = "ABANDON"
+  # Any moment of the last 7 days can be read back: a bad deploy that rewrote bookings is
+  # undone from it. The privacy policy names this week (and the backups below) as how long
+  # deleted forms may still exist.
+  point_in_time_recovery_enablement = "POINT_IN_TIME_RECOVERY_ENABLED"
+
+  depends_on = [google_project_service.this]
+}
+
+# A daily copy, kept 7 days: survives what point-in-time recovery does not, the database
+# itself going wrong.
+resource "google_firestore_backup_schedule" "daily" {
+  database  = google_firestore_database.default.name
+  retention = "604800s"
+
+  daily_recurrence {}
+}
+
+# Unpaid bookings and their idempotency keys carry expire_at (api/README.md, «Storage»);
+# Firestore deletes them after it. Paid bookings have none and stay.
+resource "google_firestore_field" "expire_at" {
+  for_each   = toset(["bookings", "idempotency_keys"])
+  database   = google_firestore_database.default.name
+  collection = each.value
+  field      = "expire_at"
+
+  ttl_config {}
+  # Never queried: no index, so no index writes to pay for.
+  index_config {}
+}
+
+# Only the API reaches the bookings, through its service account, which security rules do not
+# apply to. Nothing else may, whatever a new database would allow by default: these rules say so
+# rather than leave it to the default.
+resource "google_firebaserules_ruleset" "firestore" {
+  source {
+    files {
+      name    = "firestore.rules"
+      content = <<-RULES
+        rules_version = '2';
+        service cloud.firestore {
+          match /databases/{database}/documents {
+            match /{document=**} {
+              allow read, write: if false;
+            }
+          }
+        }
+      RULES
+    }
+  }
+
+  depends_on = [google_firestore_database.default, google_project_service.this]
+}
+
+resource "google_firebaserules_release" "firestore" {
+  name         = "cloud.firestore"
+  ruleset_name = "projects/${var.project_id}/rulesets/${google_firebaserules_ruleset.firestore.name}"
+}
+
+# --- secrets --------------------------------------------------------------------------------
+
+resource "google_secret_manager_secret" "this" {
+  for_each  = local.secrets
+  secret_id = each.value
+
+  replication {
+    user_managed {
+      replicas {
+        location = var.region
+      }
+    }
+  }
+
+  depends_on = [google_project_service.this]
+}
+
+# Cloud Scheduler has to present the token, so its value is read into the state; the other
+# secrets are only named, by version, and their values never leave Secret Manager.
+data "google_secret_manager_secret_version" "sweep_token" {
+  secret  = google_secret_manager_secret.this["sweep_token"].id
+  version = tostring(var.secret_versions.sweep_token)
+}
+
+# --- the API --------------------------------------------------------------------------------
+
+resource "google_service_account" "api" {
+  account_id   = "ritis-api"
+  display_name = "ritis.dev API on Cloud Run"
+}
+
+resource "google_project_iam_member" "api_firestore" {
+  project = var.project_id
+  role    = "roles/datastore.user"
+  member  = google_service_account.api.member
+}
+
+resource "google_secret_manager_secret_iam_member" "api" {
+  for_each  = google_secret_manager_secret.this
+  secret_id = each.value.id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = google_service_account.api.member
+}
+
+resource "google_cloud_run_v2_service" "api" {
+  name                = "ritis-api"
+  location            = var.region
+  ingress             = "INGRESS_TRAFFIC_ALL"
+  deletion_protection = true
+
+  template {
+    service_account = google_service_account.api.email
+    # A small site: a handful of instances is plenty and caps what a flood can cost.
+    scaling {
+      max_instance_count = 3
+    }
+    # Requests one instance serves at once; with the instances above, what a flood can hold
+    # open. Past that, Cloud Run itself answers 429, which the site reads as "busy, try again".
+    max_instance_request_concurrency = 20
+    # A request that hangs is cut here, not after the default five minutes. The sweep's own
+    # budget (app/sweep.py) leaves room for one slow provider or messenger call past it.
+    timeout = "60s"
+
+    containers {
+      image = var.api_image
+
+      resources {
+        limits = {
+          cpu    = "1"
+          memory = "512Mi"
+        }
+        cpu_idle = true
+      }
+
+      env {
+        name  = "RITIS_STORAGE"
+        value = "firestore"
+      }
+      env {
+        name  = "RITIS_API_BASE_URL"
+        value = var.site_url
+      }
+      env {
+        name  = "RITIS_SITE_URL"
+        value = var.site_url
+      }
+      env {
+        name  = "RITIS_FLITT_MERCHANT_ID"
+        value = tostring(var.flitt_merchant_id)
+      }
+      env {
+        name  = "RITIS_TELEGRAM_CHAT_ID"
+        value = tostring(var.telegram_chat_id)
+      }
+      env {
+        name  = "GOOGLE_CLOUD_PROJECT"
+        value = var.project_id
+      }
+      env {
+        name  = "RITIS_LOG_FORMAT"
+        value = "json"
+      }
+
+      dynamic "env" {
+        for_each = local.secrets
+        content {
+          name = "RITIS_${upper(env.key)}"
+          value_source {
+            # A version by number: a new one reaches the API only with a new revision, which
+            # changing this number makes (infra/README.md, «Rotating a secret»).
+            secret_key_ref {
+              secret  = google_secret_manager_secret.this[env.key].secret_id
+              version = tostring(var.secret_versions[env.key])
+            }
+          }
+        }
+      }
+
+      startup_probe {
+        http_get {
+          path = "/api/health"
+        }
+      }
+    }
+  }
+
+  depends_on = [
+    google_firestore_database.default,
+    google_project_iam_member.api_firestore,
+    google_secret_manager_secret_iam_member.api,
+  ]
+}
+
+# The site calls the API through Firebase Hosting, which reaches Cloud Run as any caller would.
+resource "google_cloud_run_v2_service_iam_member" "public" {
+  name     = google_cloud_run_v2_service.api.name
+  location = var.region
+  role     = "roles/run.invoker"
+  member   = "allUsers"
+}
+
+# --- the sweep ------------------------------------------------------------------------------
+
+# Reads payments nobody told the API about, then delivers the owner notices a down messenger
+# left (api/README.md, «The sweep»). It calls Cloud Run directly: the sweep has no reason to
+# pass through the site's CDN and its rewrite rules.
+resource "google_cloud_scheduler_job" "sweep" {
+  name             = "ritis-sweep"
+  region           = var.region
+  schedule         = "*/10 * * * *"
+  time_zone        = "Etc/UTC"
+  attempt_deadline = "90s" # past the service's own 60 s, so a slow run is cut there first
+
+  http_target {
+    http_method = "POST"
+    uri         = "${google_cloud_run_v2_service.api.uri}/api/internal/sweep"
+    headers = {
+      Authorization = "Bearer ${data.google_secret_manager_secret_version.sweep_token.secret_data}"
+    }
+  }
+
+  retry_config {
+    retry_count = 1
+  }
+
+  depends_on = [google_project_service.this]
+}
+
+# --- alerts ---------------------------------------------------------------------------------
+
+resource "google_monitoring_notification_channel" "owner" {
+  display_name = "ritis-dev owner"
+  type         = "email"
+  labels = {
+    email_address = var.alert_email
+  }
+
+  depends_on = [google_project_service.this]
+}
+
+# Every error the API logs: a crash, the store or the payment provider failing, a sweep that
+# could not finish its work. The API writes JSON lines with `severity`
+# (RITIS_LOG_FORMAT above), so the level is what Cloud Logging filters on.
+resource "google_monitoring_alert_policy" "api_errors" {
+  display_name = "ritis-api logged an error"
+  combiner     = "OR"
+
+  conditions {
+    display_name = "ERROR in ritis-api logs"
+    condition_matched_log {
+      filter = join(" AND ", [
+        "resource.type=\"cloud_run_revision\"",
+        "resource.labels.service_name=\"${google_cloud_run_v2_service.api.name}\"",
+        "severity>=ERROR",
+      ])
+    }
+  }
+
+  alert_strategy {
+    notification_rate_limit {
+      period = "300s"
+    }
+    auto_close = "1800s"
+  }
+
+  notification_channels = [google_monitoring_notification_channel.owner.id]
+}
+
+# A sweep that never reached the API leaves nothing in the API's logs: Cloud Scheduler's own
+# log of the failed attempt is the trace. Its severity is an assumption checked after the
+# first deploy (infra/README.md, «After the first apply»).
+resource "google_monitoring_alert_policy" "sweep_failed" {
+  display_name = "sweep failed"
+  combiner     = "OR"
+
+  conditions {
+    display_name = "failed run of ${google_cloud_scheduler_job.sweep.name}"
+    condition_matched_log {
+      filter = join(" AND ", [
+        "resource.type=\"cloud_scheduler_job\"",
+        "resource.labels.job_id=\"${google_cloud_scheduler_job.sweep.name}\"",
+        "severity>=ERROR",
+      ])
+    }
+  }
+
+  alert_strategy {
+    notification_rate_limit {
+      period = "3600s"
+    }
+    auto_close = "7200s"
+  }
+
+  notification_channels = [google_monitoring_notification_channel.owner.id]
+}
+
+# Far more requests than the site's visitors make: a flood, which costs money while it lasts.
+# This tells the owner within minutes; the budget below only within hours.
+resource "google_monitoring_alert_policy" "traffic" {
+  display_name = "ritis-api traffic far above normal"
+  combiner     = "OR"
+
+  conditions {
+    display_name = "over ${var.alert_requests_per_second} requests a second for 5 minutes"
+    condition_threshold {
+      filter = join(" AND ", [
+        "resource.type=\"cloud_run_revision\"",
+        "resource.labels.service_name=\"${google_cloud_run_v2_service.api.name}\"",
+        "metric.type=\"run.googleapis.com/request_count\"",
+      ])
+      comparison      = "COMPARISON_GT"
+      threshold_value = var.alert_requests_per_second
+      duration        = "300s"
+
+      aggregations {
+        alignment_period     = "60s"
+        per_series_aligner   = "ALIGN_RATE"
+        cross_series_reducer = "REDUCE_SUM"
+      }
+    }
+  }
+
+  notification_channels = [google_monitoring_notification_channel.owner.id]
+}
+
+# --- spending -------------------------------------------------------------------------------
+
+data "google_project" "this" {}
+
+resource "google_billing_budget" "monthly" {
+  billing_account = var.billing_account
+  display_name    = "ritis-dev monthly"
+
+  budget_filter {
+    projects = ["projects/${data.google_project.this.number}"]
+  }
+
+  amount {
+    specified_amount {
+      units = tostring(var.budget_amount)
+    }
+  }
+
+  dynamic "threshold_rules" {
+    for_each = [0.5, 0.9, 1.0]
+    content {
+      threshold_percent = threshold_rules.value
+    }
+  }
+
+  # By default only the billing account's admins hear of it; the owner's address too.
+  all_updates_rule {
+    monitoring_notification_channels = [google_monitoring_notification_channel.owner.id]
+  }
+
+  depends_on = [google_project_service.this]
+}

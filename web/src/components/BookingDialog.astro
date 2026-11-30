@@ -53,6 +53,13 @@ const t = contentIn(locale).dialog;
   import { toast } from '../scripts/toast';
   import { bookingPricesIn, type PaidFormat } from '../site.config';
 
+  declare global {
+    interface Window {
+      ritisEarlyBooking?: string;
+      ritisBookingReady?: boolean;
+    }
+  }
+
   const locale = pageLocale();
   const text = clientText(locale);
   const prices = bookingPricesIn(locale);
@@ -165,15 +172,21 @@ const t = contentIn(locale).dialog;
   });
 
   format.addEventListener('change', renderPay);
+  function openFor(booking: string): void {
+    format.value = booking;
+    errorText.hidden = true;
+    renderPay();
+    dlg.showModal();
+  }
   for (const trigger of all('[data-book]')) {
     trigger.addEventListener('click', (event) => {
       event.preventDefault();
-      format.value = trigger.dataset.book ?? 'start';
-      errorText.hidden = true;
-      renderPay();
-      dlg.showModal();
+      openFor(trigger.dataset.book ?? 'start');
     });
   }
+  // A click made before this script ran was kept by the layout (Base.astro): answer it now.
+  window.ritisBookingReady = true;
+  if (window.ritisEarlyBooking) openFor(window.ritisEarlyBooking);
   for (const close of all('[data-close]', dlg)) close.addEventListener('click', () => dlg.close());
   dlg.addEventListener('click', (event) => {
     if (event.target === dlg) dlg.close();

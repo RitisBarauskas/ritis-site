@@ -35,6 +35,16 @@ const alternate = (l: Locale) => new URL(localized(l, path), Astro.site).href;
 <script is:inline>
   try { if (localStorage.getItem('ritis-theme') === 'light') document.documentElement.dataset.theme = 'light'; } catch (_) {}
 </script>
+{/* Runs before the page's scripts load: a booking button clicked in that time (a slow
+    connection) is kept, and the booking dialog opens with it once its script runs. */}
+<script is:inline>
+  document.addEventListener('click', (event) => {
+    const trigger = event.target instanceof Element ? event.target.closest('[data-book]') : null;
+    if (!trigger || window.ritisBookingReady) return;
+    event.preventDefault();
+    window.ritisEarlyBooking = trigger.getAttribute('data-book') || 'start';
+  });
+</script>
 </head>
 <body>
 <Header />

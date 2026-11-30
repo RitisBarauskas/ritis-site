@@ -260,6 +260,27 @@ test.describe('окно брони', () => {
     });
   }
 
+  test('кнопка брони, нажатая до загрузки скриптов, открывает окно, как только они загрузятся', async ({ page }) => {
+    // A visitor on a slow connection can click before the page's own scripts arrive: the click
+    // must not be lost, and the dialog must open with the format chosen.
+    let release = (): void => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route('**/_astro/*.js', async (route) => {
+      await held;
+      await route.continue();
+    });
+    await page.goto('/', { waitUntil: 'commit' });
+
+    await page.locator('main [data-book="foundation"]').first().click();
+    release();
+
+    await expect(page.locator('#pay')).toContainText('Сумма засчитается в «Фундамент»');
+    await expect(page.locator('#format')).toHaveValue('foundation');
+    await expect(page).toHaveURL('/');
+  });
+
   test('бесплатный разбор не просит оплату', async ({ page }) => {
     await page.goto('/');
 

@@ -95,7 +95,7 @@ Seven checks, run from `infra/`. Each one shows something the configuration alon
    curl -sS -o /dev/null -D - https://ritis.dev/api/health | grep -i '^cache-control'
    ```
 
-   The expected answers are `{"status":"ok"}` and `cache-control: no-store`. Anything else means Hosting's own header rules reach `/api` too, and `firebase.json` needs an exclusion.
+   The expected answers are `{"status":"ok"}` and `cache-control: no-store`, the API's own. Anything else means a header rule of `firebase.json` reaches `/api`. The pages' `no-cache` rule leaves `/api` out by its regex, and `web/tests/e2e/hosting.spec.ts` checks that; on the first deploy it did not, and `/api` answered `no-cache`.
 
 2. **Logs carry their level.** The error alert selects by it.
 
@@ -132,7 +132,7 @@ Seven checks, run from `infra/`. Each one shows something the configuration alon
 
    It must print `200`.
 
-   The `sweep_failed` alert assumes that Cloud Scheduler logs a failed attempt at `ERROR`. This was not verified before deploying. Point the job at an address that answers 404, run it, and wait for the email «sweep failed»:
+   The `sweep_failed` alert relies on Cloud Scheduler logging a failed attempt at `ERROR`. It did on the first deploy (01.12.2026: `ERROR`, status `NOT_FOUND`), and this check shows it still does. Point the job at an address that answers 404, run it, and wait for the email «sweep failed»:
 
    ```sh
    gcloud scheduler jobs update http ritis-sweep --location=europe-west1 \
@@ -149,11 +149,11 @@ Seven checks, run from `infra/`. Each one shows something the configuration alon
      --format='value(severity,jsonPayload.status)'
    ```
 
-5. **Traffic far above normal reaches you by email.** For ten minutes, make the bar low, send a request a second, and wait for the email «ritis-api traffic far above normal»:
+5. **Traffic far above normal reaches you by email.** For eight minutes, make the bar low, send a request a second, and wait for the email «ritis-api traffic far above normal». One curl sends them all at a steady rate and prints how many got each status. A loop that starts curl for every request falls well short of one a second on Windows: on the first deploy only 5 to 19 a minute reached the API, the bar was never held for five minutes, and no email came.
 
    ```sh
    terraform apply -var "api_image=$(terraform output -raw api_image)" -var alert_requests_per_second=0.2
-   for _ in $(seq 420); do curl -s -o /dev/null https://ritis.dev/api/health; sleep 1; done
+   curl -s --rate 1/s -w '%{stderr}%{http_code}\n' "https://ritis.dev/api/health?n=[1-480]" 2>&1 >/dev/null | sort | uniq -c
    terraform apply -var "api_image=$(terraform output -raw api_image)"
    ```
 

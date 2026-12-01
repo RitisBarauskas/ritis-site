@@ -304,6 +304,7 @@ resource "google_monitoring_notification_channel" "owner" {
 resource "google_monitoring_alert_policy" "api_errors" {
   display_name = "ritis-api logged an error"
   combiner     = "OR"
+  severity     = "ERROR"
 
   conditions {
     display_name = "ERROR in ritis-api logs"
@@ -327,11 +328,12 @@ resource "google_monitoring_alert_policy" "api_errors" {
 }
 
 # A sweep that never reached the API leaves nothing in the API's logs: Cloud Scheduler's own
-# log of the failed attempt is the trace. Its severity is an assumption checked after the
-# first deploy (infra/README.md, «After the first apply»).
+# log of the failed attempt is the trace. It is written at ERROR: seen on 01.12.2026 with the
+# job pointed at an address that answers 404 (infra/README.md, «After the first apply», 4).
 resource "google_monitoring_alert_policy" "sweep_failed" {
   display_name = "sweep failed"
   combiner     = "OR"
+  severity     = "ERROR"
 
   conditions {
     display_name = "failed run of ${google_cloud_scheduler_job.sweep.name}"
@@ -359,6 +361,7 @@ resource "google_monitoring_alert_policy" "sweep_failed" {
 resource "google_monitoring_alert_policy" "traffic" {
   display_name = "ritis-api traffic far above normal"
   combiner     = "OR"
+  severity     = "WARNING"
 
   conditions {
     display_name = "over ${var.alert_requests_per_second} requests a second for 5 minutes"

@@ -4,7 +4,7 @@ terraform {
   required_providers {
     google = {
       source  = "hashicorp/google"
-      version = "~> 7.0"
+      version = "~> 8.12"
     }
   }
   # State stays on the owner's machine (infra/README.md): it holds the sweep token Cloud

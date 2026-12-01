@@ -27,7 +27,7 @@
         ]
       },
       {
-        "regex": "^[^.]*$",
+        "regex": "^/(?:[^a.][^.]*|a(?:[^p.][^.]*)?|ap(?:[^i.][^.]*)?|api(?:[^/.][^.]*)?)?$",
         "headers": [
           { "key": "Cache-Control", "value": "no-cache" }
         ]

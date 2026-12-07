@@ -7,9 +7,9 @@ import { expect, test } from './fixtures';
 // of the offer: set offer_revision in shared/catalog.json to the publication date, then update
 // the hash of every language whose text changed.
 const OFFER_TEXT_SHA256: Record<string, string> = {
-  ru: '3016ac000ceafc2d4de457be3c407e18f41f7987b8aedd5ba43523da111a83ed',
-  ka: 'cf98ff653fa1398fcc215721d7dc484232f2090170e0700c147bc3e60b06b221',
-  en: '1c3c47ecacb7a061dd12c95af548703c95ffe85aad5209a917fe582b96498380',
+  ru: '410a07114b3019436bea3f0fe56c4787209f40625bfac9f92d95cc3e80dfbd41',
+  ka: 'c7f2c3644e3de551fb19f22b33479eab1cdd6e4a5cab288e55929f25b6e1ec0f',
+  en: '9ed24e9003e59415722d10fb4e776b7013af81cff76d562d9bbb1ecac28453ee',
 };
 
 const NBSP = String.fromCharCode(0xa0);
@@ -25,10 +25,10 @@ const SITES: Record<string, { home: string; pages: Array<[string, string, string
       ['Реквизиты', '/details/', 'Реквизиты и контакты'],
     ],
     offerPrices: [
-      `Технический старт — 600${NBSP}₾`,
-      `Подготовка к запуску — 1${NBSP}500${NBSP}₾`,
-      `Фундамент — от 6${NBSP}000${NBSP}₾`,
-      `Разработка по подписке — от 3${NBSP}000${NBSP}₾/мес`,
+      `Технический старт — 200${NBSP}€`,
+      `Подготовка к запуску — 500${NBSP}€`,
+      `Фундамент — от 2${NBSP}000${NBSP}€`,
+      `Разработка по подписке — от 1${NBSP}000${NBSP}€/мес`,
     ],
   },
   ka: {
@@ -55,10 +55,10 @@ const SITES: Record<string, { home: string; pages: Array<[string, string, string
       ['Business details', '/en/details/', 'Business details and contacts'],
     ],
     offerPrices: [
-      'Technical start — ₾600',
-      'Launch preparation — ₾1,500',
-      'Foundation — from ₾6,000',
-      'Development subscription — from ₾3,000/month',
+      'Technical start — €200',
+      'Launch preparation — €500',
+      'Foundation — from €2,000',
+      'Development subscription — from €1,000/month',
     ],
   },
 };

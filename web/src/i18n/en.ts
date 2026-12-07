@@ -219,7 +219,7 @@ Don’t discuss style, types or names. If a point is fine, say so — don’t ma
     note: (prices: Prices) =>
       `Packages begin with the technical start for ${prices.start} — its price counts towards the package if you order it. I can propose the scope and the price of a package after the technical start.`,
     paymentLabel: 'Payment methods',
-    paymentNote: 'Payment in lari by Visa or Mastercard; if your card is in another currency, your bank sets the exchange rate.',
+    paymentNote: 'Payment in euros by Visa or Mastercard; if your card is in another currency, your bank sets the exchange rate.',
   },
   honest: {
     label: 'Honestly',
@@ -297,7 +297,7 @@ Don’t discuss style, types or names. If a point is fine, say so — don’t ma
       { q: 'Do I need to understand programming?', a: () => 'No. With founders I speak the language of business: money, deadlines, risks. With developers, the language of code.' },
       { q: 'What should I prepare for the call?', a: () => 'Describe the task briefly and send everything you have: a link to the repository, mock-ups, documents. The more you send in advance, the more precise the result.' },
       { q: 'In what language?', a: () => 'In Russian or in broken English.' },
-      { q: 'How do I pay?', a: ({ prices }: FaqContext) => `When you book, in lari by Visa or Mastercard: the technical start is ${prices.start}, launch preparation is ${prices.launch}. Packages begin with the technical start; its price counts towards the package if you order it.` },
+      { q: 'How do I pay?', a: ({ prices }: FaqContext) => `When you book, in euros by Visa or Mastercard: the technical start is ${prices.start}, launch preparation is ${prices.launch}. Packages begin with the technical start; its price counts towards the package if you order it.` },
       { q: 'What if I change my mind?', a: ({ refund }: FaqContext) => `Until the result is delivered, you can withdraw at any time. How much comes back depends on what has already been done for the order — it is all set out in the <a href="${refund}">refund terms</a>.` },
     ],
   },
@@ -328,7 +328,7 @@ Don’t discuss style, types or names. If a point is fine, say so — don’t ma
       `I accept the <a href="${offer}" target="_blank">public offer</a> and have read the <a href="${privacy}" target="_blank">privacy policy</a>`,
     startNowHtml: (refund: string) =>
       `I ask for the work to start right after payment. If I withdraw, I pay for the stages already delivered to the repository and for the services bought for the order; once the result is delivered, I can no longer withdraw, except for its defects. <a href="${refund}" target="_blank">Refund terms</a>`,
-    note: 'Payment in lari by Visa or Mastercard; if your card is in another currency, your bank sets the exchange rate. After payment I contact you to schedule the call and send you a Google Meet link.',
+    note: 'Payment in euros by Visa or Mastercard; if your card is in another currency, your bank sets the exchange rate. After payment I contact you to schedule the call and send you a Google Meet link.',
     testNote: 'Test mode: no money is charged, and only a test card will work.',
   },
   bookingPage: {

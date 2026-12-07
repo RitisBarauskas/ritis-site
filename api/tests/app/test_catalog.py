@@ -51,6 +51,12 @@ def write(tmp_path: Path, content: dict[str, Any]) -> Path:
 def test_reads_the_catalog_the_site_is_built_from() -> None:
     catalog = load_catalog(SHARED_CATALOG)
 
+    euros = {
+        BookingFormat.START: Money(20000, Currency.EUR),
+        BookingFormat.LAUNCH: Money(50000, Currency.EUR),
+        BookingFormat.FOUNDATION: Money(20000, Currency.EUR),
+        BookingFormat.SUBSCRIPTION: Money(20000, Currency.EUR),
+    }
     lari = {
         BookingFormat.START: Money(60000, Currency.GEL),
         BookingFormat.LAUNCH: Money(150000, Currency.GEL),
@@ -60,8 +66,8 @@ def test_reads_the_catalog_the_site_is_built_from() -> None:
     prices = {
         lang: {fmt: catalog.offer(fmt).price(lang) for fmt in BookingFormat} for lang in Language
     }
-    assert prices == {Language.RU: lari, Language.KA: lari, Language.EN: lari}
-    assert catalog.offer_revision == date(2026, 11, 27)
+    assert prices == {Language.RU: euros, Language.KA: lari, Language.EN: euros}
+    assert catalog.offer_revision == date(2026, 12, 7)
     # The customer sees at the payment provider which format they paid for, in their language.
     descriptions = {
         catalog.offer(fmt).description(lang) for fmt in BookingFormat for lang in Language

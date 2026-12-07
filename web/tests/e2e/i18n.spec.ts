@@ -155,9 +155,9 @@ test.describe('бронь на английском', () => {
     await agree(page);
 
     await expect(page.locator('#pay')).toHaveText(
-      'To pay: ₾1,500 — fixes as pull requests in your repository. If the project needs more, I will offer another format or return the money before any work starts.',
+      'To pay: €500 — fixes as pull requests in your repository. If the project needs more, I will offer another format or return the money before any work starts.',
     );
-    await expect(page.locator('#book-submit')).toHaveText('Pay ₾1,500 →');
+    await expect(page.locator('#book-submit')).toHaveText('Pay €500 →');
     await page.locator('#book-submit').click();
 
     await expect(page.locator('#book-error')).toHaveText('The payment service is not responding. Try again in a couple of minutes.');

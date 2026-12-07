@@ -29,8 +29,11 @@ const SIGNS: Record<string, string> = { EUR: '€', GEL: '₾' };
 
 /**
  * A price in the currency the catalog sells the language in, the one its bookings are charged in.
- * Georgian is sold in lari: a price offered in Georgia is stated in lari (Organic Law on the
- * National Bank of Georgia, art. 34(2¹)).
+ * A price offered in Georgia is stated in lari (Organic Law on the National Bank of Georgia,
+ * art. 34(2¹)); a service to a citizen of another country may be priced in a foreign currency
+ * when it is offered only in a foreign language (Order of the President of the National Bank
+ * No. 93/04, point 8). So Georgian sells in lari, Russian and English in euros, and the offer
+ * (6.1) says the euro prices are for customers who are not citizens of Georgia.
  */
 function money(locale: Locale, prices: Minor | undefined, what: string): string {
   const currency = catalog.currency[locale];

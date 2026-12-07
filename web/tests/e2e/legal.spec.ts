@@ -7,9 +7,9 @@ import { expect, test } from './fixtures';
 // of the offer: set offer_revision in shared/catalog.json to the publication date, then update
 // the hash of every language whose text changed.
 const OFFER_TEXT_SHA256: Record<string, string> = {
-  ru: '410a07114b3019436bea3f0fe56c4787209f40625bfac9f92d95cc3e80dfbd41',
-  ka: 'c7f2c3644e3de551fb19f22b33479eab1cdd6e4a5cab288e55929f25b6e1ec0f',
-  en: '9ed24e9003e59415722d10fb4e776b7013af81cff76d562d9bbb1ecac28453ee',
+  ru: 'da641b74cb8516ea22952e12ffaf2ebc1c6147a121aca9d1ea0c2de33110061f',
+  ka: '7e57770dcb727e872586df3e159b330576487b9be3cb7881c15e5ba7e1ffe647',
+  en: '5bbac910495cc36122042ecf47100d1098ac2a494a3efdd86ca955f3773b139b',
 };
 
 const NBSP = String.fromCharCode(0xa0);

@@ -7,48 +7,53 @@ const NBSP = String.fromCharCode(0xa0); // non-breaking space
 type BookingFormat = 'start' | 'launch' | 'foundation' | 'subscription' | 'teardown';
 export type PaidFormat = Exclude<BookingFormat, 'teardown'>;
 
-type CatalogFormat = { price_minor?: number; starts_with?: string; from_minor?: number; per?: string };
+type Minor = Record<string, number>; // by currency
+type CatalogFormat = { price_minor?: Minor; starts_with?: string; from_minor?: Minor; per?: string };
 const formats: Record<PaidFormat, CatalogFormat> = catalog.formats;
 
 /** How a language writes a price: where the sign goes, "from", "a month", thousands separator. */
 interface MoneyStyle {
-  amount: (lari: string) => string;
+  amount: (whole: string, sign: string) => string;
   from: (price: string) => string;
   month: string;
   group: string;
 }
 
-/**
- * Every language writes prices in lari: a price offered in Georgia is stated in lari only
- * (Organic Law on the National Bank of Georgia, art. 34(2¹)).
- */
 const MONEY: Record<Locale, MoneyStyle> = {
-  ru: { amount: (n) => `${n}${NBSP}₾`, from: (p) => `от ${p}`, month: '/мес', group: NBSP },
-  ka: { amount: (n) => `${n}${NBSP}₾`, from: (p) => `${p}-დან`, month: `${NBSP}თვეში`, group: NBSP },
-  en: { amount: (n) => `₾${n}`, from: (p) => `from ${p}`, month: '/month', group: ',' },
+  ru: { amount: (n, sign) => `${n}${NBSP}${sign}`, from: (p) => `от ${p}`, month: '/мес', group: NBSP },
+  ka: { amount: (n, sign) => `${n}${NBSP}${sign}`, from: (p) => `${p}-დან`, month: `${NBSP}თვეში`, group: NBSP },
+  en: { amount: (n, sign) => `${sign}${n}`, from: (p) => `from ${p}`, month: '/month', group: ',' },
 };
 
-function lari(locale: Locale, amountMinor: number): string {
-  if (catalog.currency !== 'GEL' || amountMinor % 100 !== 0) {
-    throw new Error(`catalog price ${amountMinor} ${catalog.currency} is not whole lari`);
+const SIGNS: Record<string, string> = { EUR: '€', GEL: '₾' };
+
+/**
+ * A price in the currency the catalog sells the language in, the one its bookings are charged in.
+ * Georgian is sold in lari: a price offered in Georgia is stated in lari (Organic Law on the
+ * National Bank of Georgia, art. 34(2¹)).
+ */
+function money(locale: Locale, prices: Minor | undefined, what: string): string {
+  const currency = catalog.currency[locale];
+  const amountMinor = prices?.[currency];
+  if (!amountMinor || amountMinor % 100 !== 0 || !SIGNS[currency]) {
+    throw new Error(`catalog: ${what} has no whole price in ${currency}`);
   }
-  const money = MONEY[locale];
-  return money.amount(String(amountMinor / 100).replace(/\B(?=(\d{3})+(?!\d))/g, money.group));
+  const style = MONEY[locale];
+  const whole = String(amountMinor / 100).replace(/\B(?=(\d{3})+(?!\d))/g, style.group);
+  return style.amount(whole, SIGNS[currency]);
 }
 
 /** What booking a format charges: its own price, or the price of the format it starts with. */
 function bookedAt(locale: Locale, format: PaidFormat): string {
   const own = formats[format];
   const priced = own.starts_with ? formats[own.starts_with as PaidFormat] : own;
-  if (!priced?.price_minor) throw new Error(`catalog: ${format} has no booking price`);
-  return lari(locale, priced.price_minor);
+  return money(locale, priced?.price_minor, `${format} booking`);
 }
 
 function from(locale: Locale, format: PaidFormat): string {
   const { from_minor: amount, per } = formats[format];
-  if (!amount) throw new Error(`catalog: ${format} has no package price`);
   if (per && per !== 'month') throw new Error(`catalog: ${format} is priced per ${per}, which the site cannot show`);
-  return MONEY[locale].from(lari(locale, amount)) + (per ? MONEY[locale].month : '');
+  return MONEY[locale].from(money(locale, amount, `${format} package`)) + (per ? MONEY[locale].month : '');
 }
 
 export type Prices = Record<PaidFormat, string>;

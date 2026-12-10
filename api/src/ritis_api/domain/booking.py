@@ -3,7 +3,8 @@
 The provider is the source of truth about money. The booking records what it reports and,
 when the report contradicts the booking (another amount, another currency, a second payment,
 a refund above the charge), flags it for a human instead of guessing. A flag is never cleared
-automatically.
+automatically, with one exception: a booking flagged only because the provider told of a
+payment its read did not show is settled by that payment's charge, when no other was taken.
 
 What the owner must hear about (a payment, a refund, a new flag) the booking records as a
 notice, stored with it in the same write as the change.
@@ -19,6 +20,7 @@ from ritis_api.domain.errors import BookingError
 from ritis_api.domain.identifiers import BookingId, OrderId
 from ritis_api.domain.money import Money
 from ritis_api.domain.payment import (
+    TRANSFER,
     AttemptStatus,
     Charged,
     NotCharged,
@@ -41,9 +43,9 @@ class BookingFormat(StrEnum):
 
 
 class Language(StrEnum):
-    """The language the customer booked in: the offer they read, the currency of the price, the
-    checkout and the order description follow it. A consumer may rely on the offer in this
-    language (offer, 1.4).
+    """The language the customer booked in: the offer they read, the currencies the price may
+    be in, the checkout's language and the way back to the booking page follow it. A consumer
+    may rely on the offer in this language (offer, 1.4).
 
     The values are stored with bookings: renaming one is a data migration.
     """
@@ -66,14 +68,36 @@ _RETRYABLE = frozenset(
     {BookingStatus.AWAITING_PAYMENT, BookingStatus.DECLINED, BookingStatus.EXPIRED}
 )
 _SETTLED = frozenset({BookingStatus.PAID, BookingStatus.REFUNDED})
-# The privacy policy keeps the form of a booking that was never paid for 30 days.
+# Published: the privacy policy keeps the form of a booking never paid for this long.
 UNPAID_RETENTION = timedelta(days=30)
+# Published: how long a bank transfer is given to arrive, in the offer (6.2) and the Georgian
+# dialog and FAQ; the booking page names the moment. Well inside the retention, so a transfer
+# arriving at the last moment is still recorded before its booking is deleted. Change the
+# texts with it.
+TRANSFER_WINDOW = timedelta(days=14)
+
+
+class ProviderCase(StrEnum):
+    """What a provider tells of an order that only a human can settle; the value is the reason
+    the booking is flagged with.
+
+    The values are stored in flags, and a case already flagged is known by its value: rewording
+    one is a data migration.
+    """
+
+    CHARGEBACK = "the customer's bank disputes the charge (chargeback)"
+    # Told of a payment that reading the order still does not show.
+    PAYMENT_UNCONFIRMED = "told paid, but the order still reads unpaid"
+    # A provider that keeps no running total of refunds: what went back in all is summed by hand.
+    REFUNDED_IN_PART = "a part of the charge was refunded"
 
 
 class NoticeKind(StrEnum):
     PAID = "paid"
     REFUNDED = "refunded"
     NEEDS_REVIEW = "needs_review"
+    # A booking to be paid by bank transfer: the owner watches the account for it.
+    AWAITING_TRANSFER = "awaiting_transfer"
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,6 +115,8 @@ class Customer:
     contact: str
     about: str
     links: str
+    # Where a card payment's receipt goes; bookings made before it was asked for have none.
+    email: str | None = None
 
 
 @dataclass(slots=True)
@@ -158,13 +184,20 @@ class Booking:
         return attempt.checkout_url if attempt else None
 
     @property
+    def awaited_attempt(self) -> PaymentAttempt | None:
+        """The order whose outcome is still to be read from its provider, the longest unseen
+        first: the open one, and any the provider told was paid whose charge has not shown,
+        whatever became of the booking since. Until that charge shows or a human looks, the
+        money may have moved."""
+        return min(self._awaited(), key=_last_seen, default=None)
+
+    @property
     def payment_open_as_of(self) -> datetime | None:
-        """The last time the open payment was known to be open: when it began, then each time
-        the provider was asked and gave no outcome. None when no payment is open."""
-        attempt = self.open_attempt
-        if attempt is None:
-            return None
-        return attempt.checked_at or attempt.created_at
+        """The last time the awaited order was known to be unsettled: when it began, then each
+        time the provider was asked and gave no outcome. None when no order is awaited. The
+        sweep's queue; stored under this name."""
+        attempt = self.awaited_attempt
+        return None if attempt is None else _last_seen(attempt)
 
     @property
     def can_retry_payment(self) -> bool:
@@ -179,12 +212,23 @@ class Booking:
 
         Counted from the latest try to pay, so a checkout opened late is never outlived by its
         booking. Once money moved, charged or refunded, records and disputes need the booking:
-        it is kept, flagged for a human or not.
+        it is kept, flagged for a human or not. So is one the provider told was paid: until the
+        charge shows or a human looks, the money may have moved.
         """
-        if any(a.charged is not None or a.refunded is not None for a in self.attempts):
+        if any(
+            a.charged is not None or a.refunded is not None or a.announced_paid_at is not None
+            for a in self.attempts
+        ):
             return None
         latest = self.current_attempt.created_at if self.current_attempt else self.created_at
         return latest + UNPAID_RETENTION
+
+    def attempt_with_payment_id(self, payment_id: str) -> PaymentAttempt | None:
+        """The attempt the provider knows by `payment_id`, if it is this booking's."""
+        for attempt in self.attempts:
+            if attempt.provider_payment_id == payment_id:
+                return attempt
+        return None
 
     def attempt(self, order_id: OrderId) -> PaymentAttempt:
         for attempt in self.attempts:
@@ -204,12 +248,23 @@ class Booking:
         self.status = BookingStatus.AWAITING_PAYMENT
         return attempt
 
+    def expect_transfer(self, order_id: OrderId, now: datetime) -> PaymentAttempt:
+        """The booking is to be paid by bank transfer to the owner's account: no checkout, one
+        try for good, given TRANSFER_WINDOW; the owner is told to watch for it."""
+        attempt = self.start_attempt(order_id, TRANSFER, now)
+        attempt.expires_at = now + TRANSFER_WINDOW
+        self.unsent_notices.append(OwnerNotice(NoticeKind.AWAITING_TRANSFER, now))
+        return attempt
+
     def attach_checkout(
-        self, order_id: OrderId, checkout_url: str, provider_payment_id: str
+        self, order_id: OrderId, checkout_url: str, provider_payment_id: str, lifetime: timedelta
     ) -> None:
+        """The provider's checkout for the attempt, open for `lifetime` from the attempt's
+        start: counted from before the provider was asked, it never outlasts the provider's."""
         attempt = self._awaiting_checkout(order_id)
         attempt.checkout_url = checkout_url
         attempt.provider_payment_id = provider_payment_id
+        attempt.expires_at = attempt.created_at + lifetime
 
     def mark_checkout_failed(self, order_id: OrderId) -> None:
         self._awaiting_checkout(order_id).status = AttemptStatus.FAILED
@@ -228,24 +283,65 @@ class Booking:
         self._note_for_owner(*before, refund_grew=refund_grew, now=now)
         return changed
 
-    def looked_at_open_payment(self, order_id: OrderId, now: datetime) -> bool:
-        """The provider was asked about the open order and gave no outcome. Returns False when
-        that order is no longer the open one."""
-        attempt = self.open_attempt
-        if attempt is None or attempt.order_id != order_id:
+    def looked_at_payment(self, order_id: OrderId, now: datetime) -> bool:
+        """The provider was asked about an awaited order and gave no outcome. Returns False
+        when that order is no longer awaited."""
+        attempt = self._awaited_order(order_id)
+        if attempt is None:
             return False
         attempt.checked_at = now
         return True
 
+    def payment_announced(self, order_id: OrderId, now: datetime) -> bool:
+        """The provider told the order was paid, and reading the order does not show it yet.
+        Returns False when that is already known, or the charge is already recorded."""
+        attempt = self.attempt(order_id)
+        if attempt.announced_paid_at is not None or attempt.status is AttemptStatus.APPROVED:
+            return False
+        attempt.announced_paid_at = now
+        return True
+
+    def payment_unconfirmed(self, order_id: OrderId, now: datetime, after: timedelta) -> bool:
+        """The provider was asked about an order it told was paid, and the charge did not show,
+        for `after` or longer since that telling: a case for a human, flagged once; the order is
+        looked at, so the sweep takes the others first. Decided on the booking as it stands, so
+        a retry after someone else's change decides again: returns False when the order is not
+        told paid any more (its charge recorded, or a human cleared it) or not for that long."""
+        attempt = self.attempt(order_id)
+        announced = attempt.announced_paid_at
+        if announced is None or not attempt.told_paid_unconfirmed or now - announced < after:
+            return False
+        attempt.checked_at = now
+        self.report_case(order_id, ProviderCase.PAYMENT_UNCONFIRMED, now)
+        return True
+
     def report_order_lost(self, order_id: OrderId, now: datetime) -> bool:
-        """The provider does not know the open order any more: a case for a human, as anything
-        the provider says that contradicts the booking. Returns False when that order is no
-        longer the open one."""
-        attempt = self.open_attempt
-        if attempt is None or attempt.order_id != order_id:
+        """The provider does not know an awaited order any more: a case for a human, as
+        anything the provider says that contradicts the booking. Flagged once; the order is
+        looked at, so the sweep takes the others first. Returns False when that order is no
+        longer awaited."""
+        attempt = self._awaited_order(order_id)
+        if attempt is None:
+            return False
+        attempt.checked_at = now
+        reason = f"order {order_id}: unknown to the provider"
+        if not self._flagged_with(reason):
+            before = (self.status, self.review_reason)
+            self._flag(reason)
+            self._note_for_owner(*before, refund_grew=False, now=now)
+        return True
+
+    def report_case(
+        self, order_id: OrderId, case: ProviderCase, now: datetime, case_id: str | None = None
+    ) -> bool:
+        """The provider tells of something on the order only a human can settle. Returns False
+        when that case of that order is already flagged."""
+        self.attempt(order_id)  # an order of this booking only
+        reason = _case_reason(order_id, case, case_id)
+        if self._flagged_with(reason):
             return False
         before = (self.status, self.review_reason)
-        self._flag(f"order {order_id}: unknown to the provider")
+        self._flag(reason)
         self._note_for_owner(*before, refund_grew=False, now=now)
         return True
 
@@ -258,7 +354,8 @@ class Booking:
 
     def _awaiting_checkout(self, order_id: OrderId) -> PaymentAttempt:
         attempt = self.attempt(order_id)
-        if attempt.status is not AttemptStatus.PENDING or attempt.checkout_url is not None:
+        waiting = attempt.status is AttemptStatus.PENDING and attempt.checkout_url is None
+        if not waiting or attempt.by_transfer:
             raise BookingError(f"attempt {order_id} is not waiting for a checkout")
         return attempt
 
@@ -279,7 +376,15 @@ class Booking:
         elif settled_before:
             self._flag(f"order {attempt.order_id}: a second successful payment for one booking")
         elif self.status is BookingStatus.NEEDS_REVIEW:
-            self._flag(f"order {attempt.order_id}: another successful payment")
+            paid_elsewhere = any(a.charged is not None for a in self.attempts if a is not attempt)
+            unconfirmed = _case_reason(attempt.order_id, ProviderCase.PAYMENT_UNCONFIRMED)
+            if self.review_reason == unconfirmed and not paid_elsewhere:
+                # The one doubt was whether this very payment happened: its charge settles it.
+                self.status, self.review_reason, self.paid_at = BookingStatus.PAID, None, now
+            else:
+                told = attempt.announced_paid_at is not None and not paid_elsewhere
+                what = "the payment told of arrived" if told else "another successful payment"
+                self._flag(f"order {attempt.order_id}: {what}")
         else:
             self.status = BookingStatus.PAID
             self.paid_at = now
@@ -312,8 +417,11 @@ class Booking:
     def _record_failure(
         self, attempt: PaymentAttempt, attempt_status: AttemptStatus, booking_status: BookingStatus
     ) -> bool:
-        # Approval is final: a later failure for the same order is a stale report.
-        if attempt.status in {attempt_status, AttemptStatus.APPROVED}:
+        # Approval is final: a later failure for the same order is a stale report. So is the
+        # provider's word that the order was paid: its own read may lag behind it, and only the
+        # charge or a human closes such an order, never the clock or a failed read.
+        told_paid = attempt.announced_paid_at is not None
+        if told_paid or attempt.status in {attempt_status, AttemptStatus.APPROVED}:
             return False
         attempt.status = attempt_status
         if self.status is BookingStatus.AWAITING_PAYMENT and attempt is self.current_attempt:
@@ -348,3 +456,21 @@ class Booking:
         self.review_reason = (
             reason if self.review_reason is None else f"{self.review_reason}; {reason}"
         )
+
+    def _flagged_with(self, reason: str) -> bool:
+        return self.review_reason is not None and reason in self.review_reason.split("; ")
+
+    def _awaited(self) -> list[PaymentAttempt]:
+        open_attempt = self.open_attempt
+        return [a for a in self.attempts if a is open_attempt or a.told_paid_unconfirmed]
+
+    def _awaited_order(self, order_id: OrderId) -> PaymentAttempt | None:
+        return next((a for a in self._awaited() if a.order_id == order_id), None)
+
+
+def _last_seen(attempt: PaymentAttempt) -> datetime:
+    return attempt.checked_at or attempt.created_at
+
+
+def _case_reason(order_id: OrderId, case: ProviderCase, case_id: str | None = None) -> str:
+    return f"order {order_id}: {case.value}" + (f" ({case_id})" if case_id else "")

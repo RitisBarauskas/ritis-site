@@ -16,7 +16,7 @@ from google.api_core.exceptions import Aborted
 from google.cloud import firestore
 
 from ritis_api.adapters.firestore import BOOKINGS, IDEMPOTENCY_KEYS, FirestoreBookingRepository
-from ritis_api.domain.booking import Booking
+from ritis_api.domain.booking import Booking, BookingStatus, ProviderCase
 from ritis_api.domain.identifiers import BookingId, OrderId
 from ritis_api.domain.money import Currency, Money
 from ritis_api.domain.payment import Charged
@@ -25,8 +25,11 @@ from ritis_api.ports.storage import (
     DuplicateIdempotencyKeyError,
     StorageUnavailableError,
 )
-from tests.fakes import NOW
+from tests.conftest import make_confirm_payment
+from tests.fakes import NOW, Clock, FakeProvider, RecordingNotifier
 from tests.support import EMULATOR, booking, emulated_firestore
+
+HOUR = timedelta(hours=1)
 
 pytestmark = pytest.mark.firestore
 
@@ -49,13 +52,66 @@ def test_a_paid_booking_is_kept() -> None:
     repository = FirestoreBookingRepository(client)
     stored = booking()
     repository.add(stored)
-    stored.attach_checkout(OrderId("order-1"), "https://pay.example/order-1", "p-1")
+    stored.attach_checkout(OrderId("order-1"), "https://pay.example/order-1", "p-1", HOUR)
     price = Money(20000, Currency.EUR)
 
     stored.apply_report(OrderId("order-1"), Charged(price, Money.zero(Currency.EUR)), NOW)
     repository.save(stored)
 
     assert client.collection(BOOKINGS).document(stored.id).get().get("expire_at") is None
+
+
+def told_paid_and_flagged(repository: FirestoreBookingRepository) -> Booking:
+    stored = booking()
+    repository.add(stored)
+    order = OrderId("order-1")
+    stored.attach_checkout(order, "https://pay.example/order-1", "p-1", HOUR)
+    stored.payment_announced(order, NOW)
+    stored.report_case(order, ProviderCase.PAYMENT_UNCONFIRMED, NOW)
+    repository.save(stored)
+    return stored
+
+
+def test_a_booking_told_paid_is_kept_and_stays_in_the_sweep_s_queue() -> None:
+    client = emulated_firestore()
+    repository = FirestoreBookingRepository(client)
+
+    stored = told_paid_and_flagged(repository)
+
+    document = client.collection(BOOKINGS).document(stored.id).get()
+    assert document.get("expire_at") is None
+    assert [b.id for b in repository.with_open_payments_older_than(NOW + HOUR, 10)] == [stored.id]
+
+
+def test_a_booking_edited_by_hand_leaves_the_sweep_s_queue_at_its_next_read() -> None:
+    # The owner found the told payment never happened and cleared it in the console: the
+    # stored queue field and deletion date are the app's to put right.
+    client = emulated_firestore()
+    repository = FirestoreBookingRepository(client)
+    stored = told_paid_and_flagged(repository)
+    document = client.collection(BOOKINGS).document(stored.id)
+    attempts = document.get().get("attempts")
+    attempts[0]["announced_paid_at"] = None
+    document.update({"attempts": attempts})
+
+    confirm = make_confirm_payment(repository, FakeProvider(), RecordingNotifier(), Clock())
+    assert confirm.reconcile(stored.id).status is BookingStatus.NEEDS_REVIEW
+
+    assert repository.with_open_payments_older_than(NOW + HOUR, 10) == []
+    assert document.get().get("expire_at") == NOW + timedelta(days=30)
+
+
+def test_a_booking_stored_before_told_payments_were_kept_still_reads() -> None:
+    client = emulated_firestore()
+    repository = FirestoreBookingRepository(client)
+    stored = booking()
+    repository.add(stored)
+    document = client.collection(BOOKINGS).document(stored.id)
+    attempts = document.get().get("attempts")
+    del attempts[0]["announced_paid_at"]
+    document.update({"attempts": attempts})
+
+    assert repository.get(stored.id).attempts[0].announced_paid_at is None
 
 
 def race_adding(client: firestore.Client, count: int) -> list[str]:

@@ -41,7 +41,7 @@ select = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
-# Tests use plain asserts and Flitt's public test secret ("test").
+# Tests use plain asserts and keys made up for them.
 "tests/**" = ["S101", "S105", "S106"]
 # A table of source fragments: lines are as long as the code they quote; it runs pytest.
 "scripts/check_mutations.py" = ["E501", "S603", "S607"]
@@ -56,7 +56,7 @@ plugins = ["pydantic.mypy"]
 testpaths = ["tests"]
 addopts = ["-ra", "--strict-markers", "--strict-config", "-m", "not live and not firestore"]
 markers = [
-    "live: calls Flitt's public test merchant over the network (run with -m live)",
+    "live: calls Lava's API with the account's key (RITIS_LAVA_API_KEY; run with -m live)",
     "firestore: runs against the Firestore emulator (FIRESTORE_EMULATOR_HOST; run with -m firestore)",
 ]
 

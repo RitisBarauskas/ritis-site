@@ -37,10 +37,19 @@ variable "site_url" {
   default     = "https://ritis.dev"
 }
 
-variable "flitt_merchant_id" {
-  # No default: which merchant takes the money is decided in terraform.tfvars, every time.
-  description = "Flitt merchant; 1549901 is Flitt's public test merchant (infra/README.md, «Going live»)."
-  type        = number
+variable "lava_offers" {
+  # No default: which of the account's products a booking is charged as is decided in
+  # terraform.tfvars, from the ids Lava's API lists (infra/README.md, «First time»).
+  description = "The Lava offer each format is charged as: {start = \"<uuid>\", launch = \"<uuid>\"}."
+  type        = map(string)
+
+  validation {
+    condition = alltrue([
+      for offer in values(var.lava_offers) :
+      can(regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", offer))
+    ])
+    error_message = "A Lava offer is a lowercase UUID."
+  }
 }
 
 variable "telegram_chat_id" {
@@ -55,13 +64,15 @@ variable "alert_email" {
 }
 
 variable "secret_versions" {
-  # All three, always: a default would quietly bring one back to version 1 when another is
+  # All of them, always: a default would quietly bring one back to version 1 when another is
   # raised, after the old one was disabled.
   description = "The version of each secret the API runs with; raised after adding a version."
   type = object({
-    flitt_secret_key   = number
+    lava_api_key       = number
+    lava_webhook_key   = number
     telegram_bot_token = number
     sweep_token        = number
+    owner_token        = number
   })
 }
 

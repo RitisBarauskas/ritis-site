@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Protocol
 
 from ritis_api.domain.booking import Booking
-from ritis_api.domain.identifiers import BookingId, OrderId
+from ritis_api.domain.identifiers import BookingId
 
 
 class BookingNotFoundError(Exception):
@@ -41,14 +41,16 @@ class BookingRepository(Protocol):
 
     def find_by_idempotency_key(self, key: str) -> Booking | None: ...
 
-    def find_by_order_id(self, order_id: OrderId) -> Booking | None: ...
+    def find_by_payment_id(self, payment_id: str) -> Booking | None:
+        """The booking with an attempt the provider knows by `payment_id`."""
+        ...
 
     def with_unsent_notices(self, limit: int) -> list[Booking]:
         """Up to `limit` bookings that keep owner notices not yet delivered."""
         ...
 
     def with_open_payments_older_than(self, cutoff: datetime, limit: int) -> list[Booking]:
-        """Up to `limit` bookings whose open payment was last known open before `cutoff`
+        """Up to `limit` bookings whose awaited order was last known unsettled before `cutoff`
         (Booking.payment_open_as_of), the longest unseen first."""
         ...
 

@@ -5,8 +5,8 @@ from __future__ import annotations
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-# The largest body the API takes: the largest form the schema admits is about 22 KB of JSON,
-# Flitt's notification and return far less. Cloud Run alone would accept 32 MiB.
+# The largest body the API takes: the largest form the schema admits is about 23 KB of JSON,
+# Lava's notice and the customer's return far less. Cloud Run alone would accept 32 MiB.
 MAX_BODY_BYTES = 32 * 1024
 
 

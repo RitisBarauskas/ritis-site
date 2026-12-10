@@ -6,7 +6,7 @@ from collections.abc import Callable
 from datetime import datetime
 
 from ritis_api.domain.booking import Booking
-from ritis_api.domain.identifiers import BookingId, OrderId
+from ritis_api.domain.identifiers import BookingId
 from ritis_api.ports.storage import (
     BookingNotFoundError,
     ConcurrentModificationError,
@@ -44,9 +44,11 @@ class InMemoryBookingRepository:
         with self._lock:
             return self._find(lambda b: b.idempotency_key == key)
 
-    def find_by_order_id(self, order_id: OrderId) -> Booking | None:
+    def find_by_payment_id(self, payment_id: str) -> Booking | None:
         with self._lock:
-            return self._find(lambda b: any(a.order_id == order_id for a in b.attempts))
+            return self._find(
+                lambda b: any(a.provider_payment_id == payment_id for a in b.attempts)
+            )
 
     def with_unsent_notices(self, limit: int) -> list[Booking]:
         with self._lock:

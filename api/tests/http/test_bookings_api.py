@@ -17,8 +17,11 @@ def test_create_returns_the_checkout_and_no_personal_data(client: TestClient) ->
     assert body["status"] == "awaiting_payment"
     assert (body["amount_minor"], body["currency"]) == (20000, "EUR")
     assert body["checkout_url"].startswith("https://pay.example/")
+    assert (body["payment"], body["transfer_by"]) == ("card", None)
     assert set(body) == {
         "id",
+        "payment",
+        "transfer_by",
         "status",
         "format",
         "amount_minor",
@@ -143,7 +146,7 @@ def test_no_answer_of_the_api_may_be_cached(client: TestClient) -> None:
     answers = [
         client.get(f"/api/bookings/{booking['id']}"),
         client.get(f"/api/bookings/{'f' * 32}"),
-        client.get("/api/payments/flitt/return"),
+        client.get("/api/payments/lava/return/ru/00000000000000000000000000000000"),
         client.get("/api/health"),
         client.post("/api/bookings", json={}, headers=KEY),
     ]
@@ -195,3 +198,23 @@ def test_a_crash_is_answered_plainly_and_never_cached(client: TestClient) -> Non
 
     assert (answer.status_code, answer.json()) == (500, {"detail": "internal_error"})
     assert answer.headers["cache-control"] == "no-store"
+
+
+def test_a_booking_in_roubles_from_the_russian_pages(client: TestClient) -> None:
+    booking = create(client, currency="RUB")
+
+    assert (booking["amount_minor"], booking["currency"]) == (2_000_000, "RUB")
+
+
+def test_a_currency_the_language_does_not_sell_in_is_refused_with_422(client: TestClient) -> None:
+    answer = client.post(
+        "/api/bookings", json={**FORM, "language": "en", "currency": "RUB"}, headers=KEY
+    )
+
+    assert (answer.status_code, answer.json()) == (422, {"detail": "currency_not_sold"})
+
+
+def test_a_booking_needs_an_email_for_the_receipt(client: TestClient) -> None:
+    form = {key: value for key, value in FORM.items() if key != "email"}
+    for sent in (form, {**form, "email": "@anna"}, {**form, "email": "anna@"}):
+        assert client.post("/api/bookings", json=sent, headers=KEY).status_code == 422

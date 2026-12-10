@@ -7,7 +7,13 @@ from ritis_api.app.confirm_payment import ConfirmPayment
 from ritis_api.app.deliver_notices import DeliverNotices
 from ritis_api.app.open_booking import OpenBooking
 from ritis_api.domain.booking import Booking, BookingStatus, NoticeKind, OwnerNotice
-from tests.conftest import make_confirm_payment, make_open_booking, order_of, start_command
+from tests.conftest import (
+    make_confirm_payment,
+    make_open_booking,
+    order_of,
+    payment_of,
+    start_command,
+)
 from tests.fakes import Clock, FakeProvider, MarkingFails, RacingRepository, RecordingNotifier
 
 
@@ -21,7 +27,7 @@ def test_a_delivered_notice_leaves_the_stored_booking(
     booking = open_booking.start(start_command())
     provider.approve(order_of(booking))
 
-    confirm_payment.confirm(order_of(booking))
+    confirm_payment.confirm(payment_of(booking))
 
     assert notifier.paid == [booking.id]
     assert repository.get(booking.id).unsent_notices == []
@@ -37,7 +43,7 @@ def test_marking_a_notice_sent_survives_a_concurrent_change(
     booking = open_booking.start(start_command())
     provider.approve(order_of(booking))
     notifier.broken = True
-    confirm_payment.confirm(order_of(booking))
+    confirm_payment.confirm(payment_of(booking))
     notifier.broken = False
 
     def competitor() -> None:
@@ -72,7 +78,7 @@ def test_a_bug_in_the_notifier_does_not_fail_the_recorded_payment(
     provider.approve(order_of(booking))
     confirm = make_confirm_payment(repository, provider, CrashingNotifier(), clock)
 
-    assert confirm.confirm(order_of(booking)).status is BookingStatus.PAID
+    assert confirm.confirm(payment_of(booking)).status is BookingStatus.PAID
 
     stored = repository.get(booking.id)
     assert stored.status is BookingStatus.PAID
@@ -87,7 +93,7 @@ def test_a_store_failing_to_mark_a_notice_sent_does_not_fail_the_payment(
     booking = make_open_booking(repository, provider, clock, confirm).start(start_command())
     provider.approve(order_of(booking))
 
-    assert confirm.confirm(order_of(booking)).status is BookingStatus.PAID
+    assert confirm.confirm(payment_of(booking)).status is BookingStatus.PAID
 
     assert notifier.paid == [booking.id]
     # Still unsent in the store: the sweep sends it once more, a duplicate, never a loss.

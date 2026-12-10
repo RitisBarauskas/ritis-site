@@ -5,7 +5,7 @@ from datetime import date, timedelta
 import pytest
 
 from ritis_api.adapters.memory import InMemoryBookingRepository
-from ritis_api.app.catalog import Catalog, Offer
+from ritis_api.app.catalog import Catalog, Offer, Prices
 from ritis_api.app.confirm_payment import ConfirmPayment
 from ritis_api.app.deliver_notices import DeliverNotices
 from ritis_api.app.open_booking import CheckoutSettings, OpenBooking, StartBooking
@@ -18,22 +18,48 @@ from ritis_api.ports.storage import BookingRepository
 from tests.fakes import Clock, FakeProvider, Ids, RecordingNotifier
 
 PRICE = Money(20000, Currency.EUR)
+# Russian pages also take roubles, from cards issued in Russia.
+PRICE_RUB = Money(2_000_000, Currency.RUB)
 OFFER_REVISION = date(2026, 11, 27)
 CATALOG = Catalog(
     {
         fmt: Offer(
-            dict.fromkeys(Language, PRICE),
-            {lang: f"ritis.dev — {fmt.value} [{lang}]" for lang in Language},
+            {
+                lang: Prices(PRICE, (PRICE_RUB,)) if lang is Language.RU else Prices(PRICE)
+                for lang in Language
+            }
         )
         for fmt in BookingFormat
     },
     OFFER_REVISION,
+    {fmt: fmt for fmt in BookingFormat},
 )
 RECHECK = timedelta(seconds=5)
+# The fake provider's checkouts take payments this long; the sweep reads an open one unseen
+# for as long.
+LIFETIME = timedelta(hours=1)
+RECHECK_AFTER = LIFETIME
+# A notice of a payment the fake provider's read does not show is flagged after this long.
+UNCONFIRMED = timedelta(hours=2)
 SETTINGS = CheckoutSettings(
-    return_url_template="https://api.example/return?booking={booking_id}&lang={language}",
-    notification_url="https://api.example/notify",
-    lifetime_seconds=3600,
+    return_url_template="https://api.example/return/{language}/{booking_id}"
+)
+# Georgian pages sell in lari, paid by bank transfer.
+LARI = Money(60000, Currency.GEL)
+CATALOG_WITH_LARI = Catalog(
+    {
+        fmt: Offer(
+            {
+                Language.RU: Prices(PRICE, (PRICE_RUB,)),
+                Language.KA: Prices(LARI),
+                Language.EN: Prices(PRICE),
+            }
+        )
+        for fmt in BookingFormat
+    },
+    OFFER_REVISION,
+    {fmt: fmt for fmt in BookingFormat},
+    paid_by_transfer=frozenset({Currency.GEL}),
 )
 
 
@@ -73,8 +99,9 @@ def open_booking(
     provider: FakeProvider,
     clock: Clock,
     confirm_payment: ConfirmPayment,
+    notifier: RecordingNotifier,
 ) -> OpenBooking:
-    return make_open_booking(repository, provider, clock, confirm_payment)
+    return make_open_booking(repository, provider, clock, confirm_payment, notifier=notifier)
 
 
 def make_confirm_payment(
@@ -89,6 +116,7 @@ def make_confirm_payment(
         notices=DeliverNotices(repository=repository, notifier=notifier),
         clock=clock,
         recheck_interval=RECHECK,
+        unconfirmed_after=UNCONFIRMED,
     )
 
 
@@ -102,7 +130,7 @@ def make_sweep(
         repository=repository,
         confirm_payment=confirm_payment,
         deliver_notices=DeliverNotices(repository=repository, notifier=notifier),
-        checkout_lifetime=timedelta(seconds=SETTINGS.lifetime_seconds),
+        recheck_after=RECHECK_AFTER,
         clock=clock,
     )
 
@@ -124,6 +152,7 @@ def make_open_booking(
     confirm_payment: ConfirmPayment,
     settings: CheckoutSettings = SETTINGS,
     catalog: Catalog = CATALOG,
+    notifier: Notifier | None = None,
 ) -> OpenBooking:
     return OpenBooking(
         repository=repository,
@@ -131,6 +160,7 @@ def make_open_booking(
         catalog=catalog,
         settings=settings,
         confirm_payment=confirm_payment,
+        notices=DeliverNotices(repository=repository, notifier=notifier or RecordingNotifier()),
         clock=clock,
         new_id=Ids(),
     )
@@ -142,15 +172,28 @@ def start_command(
     name: str = "Анна",
     booking_format: BookingFormat = BookingFormat.FOUNDATION,
     language: Language = Language.RU,
+    currency: Currency | None = None,
+    email: str | None = "client@example.com",
 ) -> StartBooking:
     return StartBooking(
         idempotency_key=key,
         booking_format=booking_format,
-        customer=Customer(name=name, contact=contact, about="MVP на FastAPI", links=""),
+        customer=Customer(
+            name=name, contact=contact, about="MVP на FastAPI", links="", email=email
+        ),
         language=language,
+        currency=currency,
     )
 
 
 def order_of(booking: Booking) -> OrderId:
     assert booking.current_attempt is not None
     return booking.current_attempt.order_id
+
+
+def payment_of(booking: Booking) -> str:
+    """The provider's id of the booking's current order: what its notices name."""
+    attempt = booking.current_attempt
+    assert attempt is not None
+    assert attempt.provider_payment_id is not None
+    return attempt.provider_payment_id

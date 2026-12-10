@@ -12,6 +12,7 @@ from ritis_api.domain.booking import (
     Language,
     NoticeKind,
     OwnerNotice,
+    ProviderCase,
 )
 from ritis_api.domain.errors import BookingError
 from ritis_api.domain.identifiers import BookingId, OrderId
@@ -54,7 +55,7 @@ def new_booking() -> Booking:
 
 def with_checkout(booking: Booking, order_id: OrderId) -> Booking:
     booking.start_attempt(order_id, "fake", NOW)
-    booking.attach_checkout(order_id, f"https://pay.example/{order_id}", "p")
+    booking.attach_checkout(order_id, f"https://pay.example/{order_id}", "p", timedelta(hours=1))
     return booking
 
 
@@ -69,6 +70,163 @@ def flagged_booking() -> Booking:
     booking.apply_report(O1, charged(eur(30000)), NOW)
     assert status(booking) is BookingStatus.NEEDS_REVIEW
     return booking
+
+
+class TestByTransfer:
+    def test_a_transfer_is_given_two_weeks_and_its_booking_kept_well_past_them(self) -> None:
+        # Published: 14 days to arrive (the offer, 6.2), an unpaid form kept 30 (the privacy
+        # policy). The gap is the owner's to record a transfer that came on the last day.
+        booking = new_booking()
+        attempt = booking.expect_transfer(O1, NOW)
+
+        assert attempt.expires_at == NOW + timedelta(days=14)
+        assert booking.discard_after == NOW + timedelta(days=30)
+
+    def test_a_transfer_never_takes_a_checkout(self) -> None:
+        booking = new_booking()
+        booking.expect_transfer(O1, NOW)
+
+        with pytest.raises(BookingError):
+            booking.attach_checkout(O1, "https://pay.example/o1", "p", timedelta(hours=1))
+        with pytest.raises(BookingError):
+            booking.mark_checkout_failed(O1)
+
+
+def test_a_payment_the_provider_told_of_is_remembered_once() -> None:
+    booking = with_checkout(new_booking(), O1)
+
+    assert booking.payment_announced(O1, NOW) is True
+    assert booking.payment_announced(O1, NOW + timedelta(minutes=5)) is False
+    assert booking.attempt(O1).announced_paid_at == NOW
+    # Recorded charged already: nothing left to wait for.
+    assert paid_booking().payment_announced(O1, NOW) is False
+
+
+def told_paid_and_flagged() -> Booking:
+    booking = with_checkout(new_booking(), O1)
+    booking.payment_announced(O1, NOW)
+    booking.report_case(O1, ProviderCase.PAYMENT_UNCONFIRMED, NOW)
+    assert status(booking) is BookingStatus.NEEDS_REVIEW
+    return booking
+
+
+class TestToldPaid:
+    """An order the provider told was paid while reading it did not show the charge: only the
+    charge or a human closes it, never the clock, a failed read or the retention."""
+
+    def test_neither_a_failed_read_nor_the_clock_closes_it(self) -> None:
+        for outcome in (DECLINED, EXPIRED):
+            booking = with_checkout(new_booking(), O1)
+            booking.payment_announced(O1, NOW)
+
+            assert booking.apply_report(O1, outcome, NOW) is False
+            assert (status(booking), booking.attempt(O1).status) == (
+                BookingStatus.AWAITING_PAYMENT,
+                AttemptStatus.PENDING,
+            )
+            assert not booking.can_retry_payment, "the customer is not asked to pay twice"
+
+    def test_flagged_it_is_still_awaited_and_kept(self) -> None:
+        booking = told_paid_and_flagged()
+
+        assert booking.awaited_attempt is booking.attempt(O1), "the sweep reads it on"
+        assert booking.payment_open_as_of == booking.attempt(O1).created_at
+        assert booking.discard_after is None, "the money may have moved"
+
+    def test_its_charge_settles_the_flag_it_alone_raised(self) -> None:
+        booking = told_paid_and_flagged()
+        booking.unsent_notices.clear()
+
+        assert booking.apply_report(O1, charged(), NOW) is True
+
+        assert (status(booking), booking.review_reason) == (BookingStatus.PAID, None)
+        assert [n.kind for n in booking.unsent_notices] == [NoticeKind.PAID]
+        assert booking.awaited_attempt is None
+
+    def test_its_charge_keeps_a_flag_raised_for_anything_else(self) -> None:
+        booking = told_paid_and_flagged()
+        booking.report_order_lost(O1, NOW)
+
+        booking.apply_report(O1, charged(), NOW)
+
+        assert status(booking) is BookingStatus.NEEDS_REVIEW
+        assert booking.review_reason is not None
+        assert booking.review_reason.endswith(f"order {O1}: the payment told of arrived")
+
+    def test_its_charge_after_another_payment_is_a_second_one_not_a_settled_doubt(self) -> None:
+        # The first checkout lapsed and the customer paid a second; Lava then tells of a
+        # payment on the first, and the sweep flags it while its read lags.
+        booking = with_checkout(new_booking(), O1)
+        booking.apply_report(O1, EXPIRED, NOW)
+        booking.start_attempt(O2, "fake", NOW)
+        booking.attach_checkout(O2, "https://pay.example/o2", "p2", timedelta(hours=1))
+        booking.apply_report(O2, charged(), NOW)
+        booking.payment_announced(O1, NOW)
+        booking.report_case(O1, ProviderCase.PAYMENT_UNCONFIRMED, NOW)
+
+        booking.apply_report(O1, charged(), NOW)
+
+        assert status(booking) is BookingStatus.NEEDS_REVIEW
+        assert booking.review_reason is not None
+        assert booking.review_reason.endswith(f"order {O1}: another successful payment")
+
+    def test_a_lost_order_is_flagged_once_and_moved_back_in_the_queue(self) -> None:
+        booking = with_checkout(new_booking(), O1)
+        booking.payment_announced(O1, NOW)
+        later = NOW + timedelta(hours=2)
+
+        assert booking.report_order_lost(O1, NOW) is True
+        assert booking.report_order_lost(O1, later) is True
+
+        assert booking.review_reason == f"order {O1}: unknown to the provider"
+        assert [n.kind for n in booking.unsent_notices] == [NoticeKind.NEEDS_REVIEW]
+        assert booking.payment_open_as_of == later
+
+    def test_unconfirmed_is_flagged_once_after_the_lag_and_the_order_looked_at_each_time(
+        self,
+    ) -> None:
+        lag = timedelta(hours=1)
+        booking = with_checkout(new_booking(), O1)
+        booking.payment_announced(O1, NOW)
+
+        assert booking.payment_unconfirmed(O1, NOW + lag - timedelta(seconds=1), lag) is False
+        assert status(booking) is BookingStatus.AWAITING_PAYMENT
+        assert booking.payment_unconfirmed(O1, NOW + lag, lag) is True
+        assert booking.payment_unconfirmed(O1, NOW + 2 * lag, lag) is True
+
+        unconfirmed = ProviderCase.PAYMENT_UNCONFIRMED.value
+        assert booking.review_reason == f"order {O1}: {unconfirmed}"
+        assert [n.kind for n in booking.unsent_notices] == [NoticeKind.NEEDS_REVIEW]
+        assert booking.payment_open_as_of == NOW + 2 * lag, "the sweep takes the others first"
+
+    def test_unconfirmed_is_not_decided_on_an_order_charged_or_cleared_since(self) -> None:
+        # Decided on the booking as it stands: a retry after a concurrent change decides again.
+        lag = timedelta(hours=1)
+        for since in ("charged", "cleared by hand"):
+            booking = with_checkout(new_booking(), O1)
+            booking.payment_announced(O1, NOW)
+            if since == "charged":
+                booking.apply_report(O1, charged(), NOW)
+            else:
+                booking.attempt(O1).announced_paid_at = None
+
+            assert booking.payment_unconfirmed(O1, NOW + lag, lag) is False, since
+            assert booking.review_reason is None, since
+
+    def test_of_two_awaited_orders_the_one_unseen_longest_is_read_first(self) -> None:
+        # The first checkout lapsed, a second is open, and Lava then tells of a payment on the
+        # first: the sweep must not keep reading only one of them.
+        booking = with_checkout(new_booking(), O1)
+        booking.apply_report(O1, EXPIRED, NOW)
+        with_checkout(booking, O2)
+        booking.payment_announced(O1, NOW)
+
+        booking.looked_at_payment(O1, NOW + timedelta(hours=1))
+        first = booking.awaited_attempt
+        booking.looked_at_payment(O2, NOW + timedelta(hours=2))
+        second = booking.awaited_attempt
+
+        assert (first, second) == (booking.attempt(O2), booking.attempt(O1))
 
 
 def test_a_report_cannot_refund_in_another_currency_than_it_charged() -> None:
@@ -178,7 +336,7 @@ class TestPaying:
         assert booking.attempt(O1).status is AttemptStatus.FAILED
         assert booking.can_retry_payment
         with pytest.raises(BookingError):
-            booking.attach_checkout(O1, "https://late.example", "p")
+            booking.attach_checkout(O1, "https://late.example", "p", timedelta(hours=1))
 
 
 class TestReviewIsSticky:
@@ -388,9 +546,9 @@ def test_a_look_that_found_no_outcome_moves_the_open_payment_on() -> None:
     booking = with_checkout(new_booking(), O1)
     later = NOW + timedelta(hours=2)
 
-    assert booking.looked_at_open_payment(O1, later) is True
+    assert booking.looked_at_payment(O1, later) is True
     assert booking.payment_open_as_of == later
-    assert booking.looked_at_open_payment(OrderId("not-the-open-one"), later) is False
+    assert booking.looked_at_payment(OrderId("not-the-open-one"), later) is False
 
 
 def test_an_order_the_provider_lost_is_flagged_and_still_kept_only_thirty_days() -> None:

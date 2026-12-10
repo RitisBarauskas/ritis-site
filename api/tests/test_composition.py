@@ -8,6 +8,7 @@ import os
 import sys
 import uuid
 from collections.abc import Iterator
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -17,20 +18,23 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from ritis_api.adapters.firestore import FirestoreBookingRepository
-from ritis_api.adapters.flitt import PROVIDER, TEST_PROVIDER
-from ritis_api.adapters.flitt.signature import FlittSigner
 from ritis_api.adapters.memory import InMemoryBookingRepository
-from ritis_api.adapters.telegram import TEST_PAYMENTS, TelegramNotifier
+from ritis_api.adapters.telegram import TelegramNotifier
 from ritis_api.cloud_logging import CloudLoggingFormatter
 from ritis_api.domain.booking import BookingStatus, NoticeKind, OwnerNotice
-from ritis_api.http.flitt import NOTIFICATION_PATH, RETURN_PATH
-from ritis_api.main import _notifier, build_app, compose
+from ritis_api.http.lava import NOTICE_PATH, RETURN_PATH
+from ritis_api.main import build_app, compose
 from ritis_api.settings import Settings
-from tests.fakes import NOW, Clock, FakeProvider, Ids, RecordingNotifier
-from tests.http.conftest import FORM, KEY
+from tests.fakes import NOW, Clock, FakeProvider, Ids, RecordingNotifier, payment_id
+from tests.http.conftest import FORM, KEY, payment_event
 from tests.support import booking, emulated_firestore_project
 
 SHARED_CATALOG = Path(__file__).resolve().parents[2] / "shared" / "catalog.json"
+WEBHOOK_KEY = "w" * 40
+OFFERS = {
+    "start": "84f4e31d-fbff-486e-9e57-9c24653ad562",
+    "launch": "f595f3dc-2fcc-403f-a1b5-08e2b9d18a70",
+}
 
 
 @pytest.fixture(autouse=True)
@@ -52,8 +56,9 @@ def restored_logging() -> Iterator[None]:
 
 def settings(**overrides: Any) -> Settings:
     values: dict[str, Any] = {
-        "flitt_merchant_id": 1549901,
-        "flitt_secret_key": "test",
+        "lava_api_key": "k" * 64,
+        "lava_webhook_key": WEBHOOK_KEY,
+        "lava_offers": OFFERS,
         "api_base_url": "https://ritis.dev",
         "site_url": "https://ritis.dev/",
         "catalog_path": SHARED_CATALOG,
@@ -67,14 +72,22 @@ def test_the_app_is_wired_end_to_end() -> None:
     with TestClient(build_app(settings()), follow_redirects=False) as client:
         assert client.get("/api/health").json() == {"status": "ok"}
 
-        # Signed with the merchant's key: the check accepts it (an order we do not know is
-        # acknowledged). A wrong key or merchant in the wiring would answer 400.
-        notification = {"order_id": "not-ours", "merchant_id": 1549901, "order_status": "approved"}
-        notification["signature"] = FlittSigner("test").sign(notification)
-        assert client.post(NOTIFICATION_PATH, json=notification).status_code == 200
-        assert client.post(NOTIFICATION_PATH, json={"order_id": "x"}).status_code == 400
+        # With the webhook key the notice is read (an invoice of no booking is acknowledged);
+        # a key wired wrong would answer 401.
+        notice = {"eventType": "payment.success", "contractId": str(uuid.uuid4())}
+        assert (
+            client.post(NOTICE_PATH, json=notice, headers={"X-Api-Key": WEBHOOK_KEY}).status_code
+            == 200
+        )
+        assert (
+            client.post(NOTICE_PATH, json=notice, headers={"X-Api-Key": "k" * 64}).status_code
+            == 401
+        )
+        assert (
+            client.post(NOTICE_PATH, json={}, headers={"X-Api-Key": WEBHOOK_KEY}).status_code == 400
+        )
 
-        returned = client.get(f"{RETURN_PATH}?booking={'a' * 32}")
+        returned = client.get(RETURN_PATH.format(language="ru", booking_id="a" * 32))
         assert returned.headers["location"] == f"https://ritis.dev/booking/?id={'a' * 32}"
 
 
@@ -96,7 +109,7 @@ def test_plain_http_is_allowed_on_loopback_only() -> None:
 
 def test_a_misspelt_setting_is_an_error_not_ignored() -> None:
     with pytest.raises(ValidationError):
-        settings(flitt_base_ur="https://pay.flitt.com")
+        settings(lava_base_ur="https://gate.lava.top")
 
 
 def test_a_misspelt_environment_variable_stops_the_start(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -122,6 +135,7 @@ PRODUCTION = {
     "telegram_bot_token": "123:token-of-the-bot",
     "telegram_chat_id": 42,
     "sweep_token": "s" * 40,
+    "owner_token": "o" * 40,
     "log_format": "json",
 }
 
@@ -158,15 +172,28 @@ def test_cloud_run_needs_telegram_and_the_sweep(
         # What `openssl rand -hex 32 | gcloud secrets versions add ... --data-file=-` stores.
         ("sweep_token", "5e1f" * 16 + "\n"),
         ("sweep_token", "short-sweep-token"),
-        ("flitt_secret_key", "flitt-key-of-ours\r\n"),
-        ("flitt_secret_key", " flitt-key-of-ours"),
+        ("lava_api_key", "lava-key-of-ours\r\n"),
+        ("lava_webhook_key", " " + "w" * 40),
+        ("lava_webhook_key", "short-webhook-key"),
         ("telegram_bot_token", "123:token-of-the-bot\n"),
         ("telegram_bot_token", "token-without-the-bot-id"),
+        ("owner_token", "0a1b" * 16 + "\r\n"),
+        ("owner_token", "short-owner-token"),
     ],
-    ids=["sweep-newline", "sweep-short", "flitt-crlf", "flitt-space", "bot-newline", "bot-shape"],
+    ids=[
+        "sweep-newline",
+        "sweep-short",
+        "lava-crlf",
+        "webhook-space",
+        "webhook-short",
+        "bot-newline",
+        "bot-shape",
+        "owner-crlf",
+        "owner-short",
+    ],
 )
 def test_a_secret_that_is_not_one_clean_token_stops_the_start(field: str, value: str) -> None:
-    # A newline would break the Flitt signature, the bot's URL or the sweep's header silently.
+    # A newline would break Lava's header, the bot's URL or the sweep's header silently.
     with pytest.raises(ValidationError, match=field) as refused:
         settings(**{**PRODUCTION, field: value})
 
@@ -229,12 +256,31 @@ def test_a_repeat_that_finds_the_payment_tells_the_owner() -> None:
     with TestClient(app) as client:
         first = client.post("/api/bookings", json=FORM, headers=KEY).json()
         provider.approve(provider.checkout_requests[-1].order_id)
-        clock.advance(settings().checkout_lifetime_seconds)
+        clock.advance(provider.lifetime.total_seconds())
 
         again = client.post("/api/bookings", json=FORM, headers=KEY).json()
 
     assert again["status"] == "paid"
     assert notifier.paid == [first["id"]]
+
+
+def test_a_booking_in_lari_tells_the_owner_through_the_same_messenger() -> None:
+    # Composed with fakes: the transfer awaited goes where every other notice goes.
+    notifier = RecordingNotifier()
+    app = compose(
+        settings(),
+        provider=FakeProvider(),
+        repository=InMemoryBookingRepository(),
+        notifier=notifier,
+        clock=Clock(),
+        new_id=Ids(),
+    )
+    with TestClient(app) as client:
+        booking = client.post(
+            "/api/bookings", json={**FORM, "language": "ka", "email": None}, headers=KEY
+        ).json()
+
+    assert notifier.awaiting_transfer == [booking["id"]]
 
 
 def test_logs_on_cloud_run_carry_their_severity_on_one_line() -> None:
@@ -271,24 +317,75 @@ def test_on_cloud_run_uvicorn_logs_as_json_too(capsys: pytest.CaptureFixture[str
     assert out.err == ""
 
 
-@pytest.mark.parametrize(("provider", "marked"), [(TEST_PROVIDER, True), (PROVIDER, False)])
-def test_notices_say_when_a_booking_was_paid_through_the_test_merchant(
-    provider: str, marked: bool
-) -> None:
-    # Whatever the site runs on when the message goes out: a notice left from before going
-    # live keeps its mark.
-    texts: list[str] = []
+def test_cloud_run_needs_the_owner_s_token(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("K_SERVICE", "ritis-api")
+    without = {k: v for k, v in PRODUCTION.items() if k != "owner_token"}
 
-    def bot_api(request: httpx.Request) -> httpx.Response:
-        texts.append(json.loads(request.content)["text"])
-        return httpx.Response(200, json={"ok": True})
+    # Bookings in lari wait for it: without it, no transfer that arrived could be recorded.
+    with pytest.raises(ValidationError, match="RITIS_OWNER_TOKEN"):
+        settings(**without)
 
-    configured = settings(telegram_bot_token="123:token-of-the-bot", telegram_chat_id=42)
-    notifier = _notifier(configured, httpx.Client(transport=httpx.MockTransport(bot_api)))
-    paid = booking()
-    assert paid.current_attempt is not None
-    paid.current_attempt.provider = provider
 
-    notifier.send(OwnerNotice(NoticeKind.PAID, NOW), paid)
+def test_a_currency_neither_lava_nor_a_transfer_takes_stops_the_start(tmp_path: Path) -> None:
+    catalog = json.loads(SHARED_CATALOG.read_text(encoding="utf-8"))
+    del catalog["paid_by_transfer"]
+    path = tmp_path / "catalog.json"
+    path.write_text(json.dumps(catalog), encoding="utf-8")
 
-    assert texts[0].startswith(TEST_PAYMENTS) is marked
+    # The Georgian pages sell in lari, which Lava does not take.
+    with pytest.raises(ValueError, match="no way to pay in GEL"):
+        build_app(settings(catalog_path=path))
+
+
+def test_every_format_a_booking_is_charged_as_needs_its_lava_offer() -> None:
+    # Foundation and subscription are charged as the start: start and launch are needed.
+    with pytest.raises(ValueError, match="no Lava offer for launch"):
+        build_app(settings(lava_offers={"start": OFFERS["start"]}))
+
+
+@pytest.mark.parametrize("offer", ["84F4E31D-FBFF-486E-9E57-9C24653AD562", "84f4e31d", "../x"])
+def test_a_lava_offer_is_a_uuid(offer: str) -> None:
+    with pytest.raises(ValidationError, match="lava_offers"):
+        settings(lava_offers={**OFFERS, "start": offer})
+
+
+def test_lava_offers_come_from_the_environment_as_json(monkeypatch: pytest.MonkeyPatch) -> None:
+    # As Cloud Run passes it: every setting in the environment, the offers as JSON.
+    monkeypatch.setenv("RITIS_LAVA_OFFERS", json.dumps(OFFERS))
+    monkeypatch.setenv("RITIS_LAVA_API_KEY", "k" * 64)
+    monkeypatch.setenv("RITIS_LAVA_WEBHOOK_KEY", WEBHOOK_KEY)
+    monkeypatch.setenv("RITIS_API_BASE_URL", "https://ritis.dev")
+    monkeypatch.setenv("RITIS_SITE_URL", "https://ritis.dev/")
+    monkeypatch.setenv("RITIS_CATALOG_PATH", str(SHARED_CATALOG))
+
+    configured = Settings(_env_file=None)
+
+    assert {f.value: o for f, o in configured.lava_offers.items()} == OFFERS
+
+
+def test_a_paid_notice_its_read_does_not_show_is_flagged_after_lava_s_read_lag() -> None:
+    # Wired with the lag Lava's notices are given, an hour as api/README.md publishes it:
+    # flagged sooner, the owner would hear of every short lag; never, of none.
+    lag = timedelta(hours=1)
+    provider, notifier, clock = FakeProvider(), RecordingNotifier(), Clock()
+    app = compose(
+        settings(),
+        provider=provider,
+        repository=InMemoryBookingRepository(),
+        notifier=notifier,
+        clock=clock,
+        new_id=Ids(),
+    )
+    auth = {"X-Api-Key": WEBHOOK_KEY}
+    with TestClient(app) as client:
+        booking_id = client.post("/api/bookings", json=FORM, headers=KEY).json()["id"]
+        notice = payment_event(payment_id(provider.checkout_requests[-1].order_id))
+
+        assert client.post(NOTICE_PATH, json=notice, headers=auth).status_code == 409
+        clock.advance((lag - timedelta(seconds=1)).total_seconds())
+        assert client.post(NOTICE_PATH, json=notice, headers=auth).status_code == 409
+        assert notifier.review == []
+
+        clock.advance(1)
+        assert client.post(NOTICE_PATH, json=notice, headers=auth).status_code == 409
+        assert notifier.review == [booking_id]

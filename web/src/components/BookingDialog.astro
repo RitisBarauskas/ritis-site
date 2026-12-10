@@ -1,11 +1,28 @@
 ---
-import { clientText } from '../i18n/client';
+import { clientText, payButtonIn } from '../i18n/client';
 import { contentIn } from '../i18n/content';
 import { localeOfUrl, localized } from '../i18n/locales';
-import { bookingPricesIn, payments } from '../site.config';
+import { bookingPricesIn, currenciesOf, paidByTransfer } from '../site.config';
 
 const locale = localeOfUrl(Astro.url);
 const t = contentIn(locale).dialog;
+const text = clientText(locale);
+const byTransfer = paidByTransfer(locale);
+// A button for each currency the language takes: the kinds of card in the order its text lists them.
+// The cards and the catalog must agree both ways: a language sold in one currency has none, one
+// sold in several names each, and the language's texts promise what its cards say.
+const currencies = currenciesOf(locale);
+const cards = text.cards.map((card) => card.currency);
+const buttonCurrencies = cards.length ? cards : currencies;
+if (
+  (currencies.length > 1) !== (cards.length > 0) ||
+  buttonCurrencies.length !== currencies.length ||
+  // A currency twice in the catalog would let a card through that the catalog lacks.
+  new Set(currencies).size !== currencies.length ||
+  currencies.some((currency) => !buttonCurrencies.includes(currency))
+) {
+  throw new Error(`dialog: ${locale} has card buttons for ${cards.join(', ') || 'none'}, the catalog sells in ${currencies.join(', ')}`);
+}
 ---
 <dialog id="book" aria-labelledby="book-title">
   <form method="dialog" id="book-form">
@@ -28,6 +45,8 @@ const t = contentIn(locale).dialog;
         <!-- The API trims spaces: a name needs a character besides them, a contact three. -->
         <label>{t.name}<input name="name" required maxlength="100" pattern=".*\S.*"></label>
         <label>{t.contact}<input name="contact" required maxlength="200" pattern="\s*\S.+\S\s*"></label>
+        <!-- The card provider asks for it; a transfer goes without. The pattern is the API's. -->
+        {!byTransfer && <label class="paid-only">{t.email}<input type="email" name="email" id="email" required minlength="6" maxlength="254" pattern="[^@\s]+@[^@\s]+\.[^@\s]+" autocomplete="email"></label>}
         <label>{t.about}<textarea name="about" maxlength="2000" placeholder={t.aboutPlaceholder}></textarea></label>
         <label>{t.links}<input name="links" maxlength="1000" placeholder={t.linksPlaceholder}></label>
         <!-- Hidden from people; bots fill it in, and the API refuses the request. Named so that
@@ -37,21 +56,24 @@ const t = contentIn(locale).dialog;
         <!-- Without this request the refund terms could not keep the cost of work already done. -->
         <label class="consent paid-only"><input type="checkbox" name="start_immediately" id="start-now" required><span set:html={t.startNowHtml(localized(locale, '/refund/'))}></span></label>
         <p class="dlg-error" id="book-error" role="alert" hidden></p>
-        <button class="btn btn-primary" type="submit" id="book-submit">{clientText(locale).payButton(bookingPricesIn(locale).start)}</button>
+        <div class="pay-in">
+          {buttonCurrencies.map((currency) => (
+            <button class="btn btn-primary" type="submit" value={currency} data-pay-in>{payButtonIn(text, currency, byTransfer)(bookingPricesIn(locale, currency).start)}</button>
+          ))}
+        </div>
       </fieldset>
       <p class="dlg-note">{t.note}</p>
-      {payments.testMode && <p class="dlg-test">{t.testNote}</p>}
     </div>
   </form>
 </dialog>
 
 <script>
-  import { clientText, pageLocale } from '../i18n/client';
+  import { clientText, pageLocale, payButtonIn } from '../i18n/client';
   import { localized } from '../i18n/locales';
   import { BookingApi, BookingApiError, type BookingRequest } from '../scripts/booking-api';
   import { all, byId } from '../scripts/dom';
   import { toast } from '../scripts/toast';
-  import { bookingPricesIn, type PaidFormat } from '../site.config';
+  import { bookingPricesIn, paidByTransfer, type PaidFormat } from '../site.config';
 
   declare global {
     interface Window {
@@ -62,13 +84,15 @@ const t = contentIn(locale).dialog;
 
   const locale = pageLocale();
   const text = clientText(locale);
-  const prices = bookingPricesIn(locale);
+  const byTransfer = paidByTransfer(locale);
   const dlg = byId('book', HTMLDialogElement);
   const form = byId('book-form', HTMLFormElement);
   const format = byId('format', HTMLSelectElement);
   const pay = byId('pay', HTMLParagraphElement);
   const fields = byId('book-fields', HTMLFieldSetElement);
-  const submit = byId('book-submit', HTMLButtonElement);
+  // One per currency the language takes; the one pressed is what the booking is charged in.
+  const payIn = all<HTMLButtonElement>('[data-pay-in]', form).map((button) => ({ button, prices: bookingPricesIn(locale, button.value) }));
+  const payButtons = payIn.map(({ button }) => button);
   const consent = byId('consent', HTMLInputElement);
   const startNow = byId('start-now', HTMLInputElement);
   // Rows that only a paid format needs: the free teardown accepts no offer.
@@ -105,17 +129,22 @@ const t = contentIn(locale).dialog;
     }
     if (isFree()) {
       pay.replaceChildren(bold(text.free.label), text.free.text);
-      submit.textContent = text.free.submit;
+      payButtons.forEach((button, i) => {
+        button.hidden = i > 0;
+        if (i === 0) button.textContent = text.free.submit;
+      });
       return;
     }
     // What paying now buys: packages open with the technical start, which counts towards them.
     const chosen = format.value as PaidFormat;
-    const price = prices[chosen];
-    pay.replaceChildren(bold(`${text.pay[chosen].label}: ${price}`), text.pay[chosen].text);
-    submit.textContent = text.payButton(price);
+    pay.replaceChildren(bold(`${text.pay[chosen].label}: ${payIn.map(({ prices }) => prices[chosen]).join(text.or)}`), text.pay[chosen].text);
+    for (const { button, prices } of payIn) {
+      button.hidden = false;
+      button.textContent = payButtonIn(text, button.value, byTransfer)(prices[chosen]);
+    }
   }
 
-  function requestFrom(data: FormData): BookingRequest {
+  function requestFrom(data: FormData, currency: string): BookingRequest {
     const field = (name: string) => String(data.get(name) ?? '').trim();
     return {
       format: format.value,
@@ -123,6 +152,8 @@ const t = contentIn(locale).dialog;
       contact: field('contact'),
       about: field('about'),
       links: field('links'),
+      email: byTransfer ? null : field('email'),
+      currency,
       consent: consent.checked,
       start_immediately: startNow.checked,
       language: locale,
@@ -143,8 +174,8 @@ const t = contentIn(locale).dialog;
     renderPay();
   }
 
-  async function startPayment(): Promise<void> {
-    const request = requestFrom(new FormData(form));
+  async function startPayment(submit: HTMLButtonElement): Promise<void> {
+    const request = requestFrom(new FormData(form), submit.value);
     const cancel = new AbortController();
     pending = cancel;
     fields.disabled = true;
@@ -191,6 +222,12 @@ const t = contentIn(locale).dialog;
   dlg.addEventListener('click', (event) => {
     if (event.target === dlg) dlg.close();
   });
+  // Two ways to pay and neither the default: Enter in a field would pick the first silently.
+  form.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && event.target instanceof HTMLInputElement && payButtons.length > 1 && !isFree()) {
+      event.preventDefault();
+    }
+  });
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     if (isFree()) {
@@ -198,7 +235,8 @@ const t = contentIn(locale).dialog;
       toast(text.free.toast);
       return;
     }
-    void startPayment();
+    const pressed = event.submitter;
+    void startPayment(pressed instanceof HTMLButtonElement && payButtons.includes(pressed) ? pressed : payButtons[0]);
   });
 </script>
 
@@ -222,5 +260,5 @@ label.consent a{color:inherit}
 .pay{margin:0;background:var(--accent-soft);border-radius:12px;padding:12px 14px;font-size:15px;line-height:1.45}
 .dlg-error{margin:0;border:1px solid currentColor;border-radius:12px;padding:10px 14px;font-size:14px;color:var(--danger)}
 .dlg-note{font:500 12.5px/1.5 var(--mono);color:var(--muted);margin:0}
-.dlg-test{margin:0;font:600 12px/1.45 var(--mono);color:var(--muted);border:1px dashed var(--line);border-radius:10px;padding:8px 12px}
+.pay-in{display:grid;gap:10px}
 </style>

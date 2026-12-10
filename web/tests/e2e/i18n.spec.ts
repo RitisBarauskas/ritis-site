@@ -145,6 +145,7 @@ test.describe('бронь на английском', () => {
     await page.locator(`main [data-book="${format}"]`).first().click();
     await page.locator('#book [name="name"]').fill('Test');
     await page.locator('#book [name="contact"]').fill('test@example.com');
+    if (format !== 'teardown') await page.locator('#email').fill('buyer@example.com');
   }
 
   test('окно говорит, сколько и за что платить, и объясняет сбой на языке страницы', async ({ page }) => {
@@ -157,34 +158,47 @@ test.describe('бронь на английском', () => {
     await expect(page.locator('#pay')).toHaveText(
       'To pay: €500 — fixes as pull requests in your repository. If the project needs more, I will offer another format or return the money before any work starts.',
     );
-    await expect(page.locator('#book-submit')).toHaveText('Pay €500 →');
-    await page.locator('#book-submit').click();
+    await expect(page.locator('#book [data-pay-in]')).toHaveText(['Pay €500 →']);
+    await page.locator('#book [data-pay-in]').click();
 
     await expect(page.locator('#book-error')).toHaveText('The payment service is not responding. Try again in a couple of minutes.');
   });
 
   test('без открытой оплаты ведёт на страницу брони того же языка', async ({ page }) => {
-    const languages: unknown[] = [];
+    const requests: unknown[] = [];
     await page.route('**/api/bookings', (route) => {
-      languages.push(route.request().postDataJSON().language);
+      requests.push(route.request().postDataJSON());
       return route.fulfill({ status: 201, json: booking('paid') });
     });
     await statusSequence(page, [answer('paid')]);
     await openEnglishDialog(page, 'start');
     await agree(page);
 
-    await page.locator('#book-submit').click();
+    await page.locator('#book [data-pay-in]').click();
 
     await expect(page).toHaveURL(`/en/booking/?id=${ID}`);
     await expect(page.locator('#booking-title')).toHaveText('Paid');
     // The API needs it too: the checkout and the way back from it speak the same language.
-    expect(languages).toEqual(['en']);
+    expect(requests).toMatchObject([{ language: 'en', currency: 'EUR', email: 'buyer@example.com' }]);
+  });
+
+  test('Enter в поле отправляет анкету: кнопка оплаты одна', async ({ page }) => {
+    await page.route('**/api/bookings', (route) => route.fulfill({ status: 201, json: booking('paid') }));
+    await statusSequence(page, [answer('paid')]);
+    await openEnglishDialog(page, 'start');
+    await agree(page);
+    // Bounded: a form Enter does not send fails here in seconds, not at the test's timeout.
+    const sent = page.waitForRequest('**/api/bookings', { timeout: 2000 });
+
+    await page.locator('#book [name="contact"]').press('Enter');
+
+    expect((await sent).postDataJSON()).toMatchObject({ language: 'en', currency: 'EUR' });
   });
 
   test('бесплатный разбор отвечает на языке страницы', async ({ page }) => {
     await openEnglishDialog(page, 'teardown');
 
-    await page.locator('#book-submit').click();
+    await page.getByRole('button', { name: 'Send the request →' }).click();
 
     await expect(page.locator('#toast')).toHaveText('Demo: the teardown request would go to my Telegram.');
   });

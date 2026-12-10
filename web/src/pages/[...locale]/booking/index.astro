@@ -3,7 +3,7 @@ import { clientText } from '../../../i18n/client';
 import { contentIn } from '../../../i18n/content';
 import { localeOfUrl, localePaths, localized } from '../../../i18n/locales';
 import Base from '../../../layouts/Base.astro';
-import { payments } from '../../../site.config';
+import { transferAccount } from '../../../site.config';
 
 export const getStaticPaths = localePaths;
 const locale = localeOfUrl(Astro.url);
@@ -15,34 +15,58 @@ const t = contentIn(locale).bookingPage;
       <div class="status" aria-live="polite">
         <h1 id="booking-title">{clientText(locale).screens.awaiting_payment.title}</h1>
         <p class="sub" id="booking-text">{t.checkingText}</p>
+        <dl class="transfer" id="booking-transfer" hidden>
+          <dt>{t.transfer.holder}</dt><dd>{transferAccount.holder}</dd>
+          <dt>{t.transfer.account}</dt><dd>{transferAccount.iban}</dd>
+          <dt>{t.transfer.bank}</dt><dd>{transferAccount.bank}</dd>
+          <dt>{t.transfer.swift}</dt><dd>{transferAccount.swift}</dd>
+          <dt>{t.transfer.amount}</dt><dd id="transfer-amount"></dd>
+          <dt>{t.transfer.reference}</dt><dd id="transfer-reference"></dd>
+          <dt>{t.transfer.due}</dt><dd id="transfer-due"></dd>
+        </dl>
         <div class="cta-row">
           <button class="btn btn-primary" type="button" id="booking-retry" hidden>{t.retry}</button>
           <a class="btn btn-ghost" id="booking-resume" hidden>{t.resume}</a>
           <a class="btn btn-ghost" href={localized(locale, '/')}>{t.home}</a>
         </div>
-        {payments.testMode && <p class="note">{t.testNote}</p>}
       </div>
     </div>
   </section>
 </Base>
 
 <script>
-  import { clientText } from '../../../i18n/client';
+  import { clientText, pageLocale } from '../../../i18n/client';
   import { BookingApi } from '../../../scripts/booking-api';
   import { BookingStatusPage } from '../../../scripts/booking-page';
   import { byId } from '../../../scripts/dom';
+  import { formatMoney } from '../../../site.config';
 
+  // timeStyle 'long' would name the zone but shows seconds, and timeZoneName does not go with the
+  // styles. Without the seconds the moment shown is earlier than the real one, never later.
+  const MOMENT: Intl.DateTimeFormatOptions = { year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZoneName: 'short' };
+
+  const api = new BookingApi();
   const page = new BookingStatusPage(
     {
       title: byId('booking-title', HTMLHeadingElement),
       text: byId('booking-text', HTMLParagraphElement),
       retry: byId('booking-retry', HTMLButtonElement),
       resume: byId('booking-resume', HTMLAnchorElement),
+      transfer: {
+        details: byId('booking-transfer', HTMLElement),
+        amount: byId('transfer-amount', HTMLElement),
+        reference: byId('transfer-reference', HTMLElement),
+        due: byId('transfer-due', HTMLElement),
+      },
     },
-    new BookingApi(),
+    api,
     // The provider's notification usually lands within seconds; a minute covers a slow one.
     { intervalMs: 3000, attempts: 20 },
     clientText(),
+    (amountMinor, currency) => formatMoney(pageLocale(), amountMinor, currency),
+    // In the customer's own time zone, named: a bank statement may show another one.
+    (iso) => new Intl.DateTimeFormat(pageLocale(), MOMENT).format(new Date(iso)),
+    () => Date.now() + api.clockOffsetMs,
   );
   void page.start(new URLSearchParams(window.location.search));
   // Back from the checkout restores this page as it was left, mid-poll and with the button
@@ -55,7 +79,11 @@ const t = contentIn(locale).bookingPage;
 <style>
 .status{max-width:640px;padding-block:120px 0}
 .status h1{font-size:clamp(32px,4vw,48px);margin:0 0 16px}
-.status .note{margin-top:24px}
+.transfer{display:grid;grid-template-columns:max-content 1fr;gap:8px 20px;margin:28px 0 0;padding:18px 20px;border:1px solid var(--line);border-radius:14px}
+.transfer dt{color:var(--muted);font-weight:600}
+.transfer dd{margin:0;font-family:var(--mono);overflow-wrap:anywhere;user-select:all}
+/* A phone: each label above its value, so the account and the reference keep the width. */
+@media (max-width:520px){.transfer{grid-template-columns:1fr;gap:2px}.transfer dd+dt{margin-top:10px}}
 @media (max-width:640px){
   .status{padding-block:72px 0}
 }

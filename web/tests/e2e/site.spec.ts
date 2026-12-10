@@ -120,11 +120,24 @@ test.describe('страница', () => {
   test('обещает только те способы оплаты, что подключены', async ({ page }) => {
     await page.goto('/');
 
-    await expect(page.locator('.paychips span')).toHaveText(['Visa', 'Mastercard']);
-    // Not in the offers, the FAQ or the booking dialog until a Russian provider is connected.
+    await expect(page.locator('.paychips span')).toHaveText(['Карта российского банка · ₽', 'Зарубежная карта · €']);
+    // Lava's checkout pays by card unless asked for another method, and the site asks for none;
+    // card brands are not named either, as Lava does not list them.
     const text = await page.locator('body').textContent();
-    expect(text).not.toMatch(/«Мир»|СБП/);
+    expect(text).not.toMatch(/«Мир»|СБП|Visa|Mastercard/);
   });
+
+  for (const [home, methods] of [
+    ['/en/', ['Bank card · €']],
+    ['/ka/', ['საბანკო გადარიცხვა · ₾']],
+  ] as const) {
+    test(`${home}: способы оплаты этого языка`, async ({ page }) => {
+      await page.goto(home);
+
+      await expect(page.locator('.paychips span')).toHaveText([...methods]);
+      expect(await page.locator('body').textContent()).not.toMatch(/Visa|Mastercard/);
+    });
+  }
 
   // Raw textContent: toHaveText would normalise a non-breaking space into a plain one.
   const PRICES: Record<string, string[]> = {
@@ -243,20 +256,21 @@ test.describe('окно брони', () => {
   }
 
   // Packages are booked as the technical start that opens them; launch preparation has its own price.
-  const charges: Array<[string, string, string]> = [
-    ['start', '200 €', 'К оплате: 200 € — созвон по задаче, а через 5 рабочих дней после него — репозиторий под неё.'],
-    ['launch', '500 €', 'К оплате: 500 € — исправления пулл-реквестами в вашем репозитории.'],
-    ['foundation', '200 €', 'К оплате сейчас: 200 € — технический старт, первый этап. Сумма засчитается в «Фундамент», если вы его закажете.'],
-    ['subscription', '200 €', 'К оплате сейчас: 200 € — технический старт, первый этап. Сумма засчитается в первый месяц разработки по подписке, если вы её закажете.'],
+  // A card of a Russian bank pays in roubles, any other in euros.
+  const charges: Array<[string, string, string, string]> = [
+    ['start', '20 000 ₽', '200 €', 'К оплате: 20 000 ₽ или 200 € — созвон по задаче, а через 5 рабочих дней после него — репозиторий под неё.'],
+    ['launch', '50 000 ₽', '500 €', 'К оплате: 50 000 ₽ или 500 € — исправления пулл-реквестами в вашем репозитории.'],
+    ['foundation', '20 000 ₽', '200 €', 'К оплате сейчас: 20 000 ₽ или 200 € — технический старт, первый этап. Сумма засчитается в «Фундамент», если вы его закажете.'],
+    ['subscription', '20 000 ₽', '200 €', 'К оплате сейчас: 20 000 ₽ или 200 € — технический старт, первый этап. Сумма засчитается в первый месяц разработки по подписке, если вы её закажете.'],
   ];
-  for (const [format, price, text] of charges) {
-    test(`формат ${format}: к оплате ${price} и за что`, async ({ page }) => {
+  for (const [format, roubles, euros, text] of charges) {
+    test(`формат ${format}: к оплате ${roubles} или ${euros} и за что`, async ({ page }) => {
       await page.goto('/');
 
       await page.locator(`main [data-book="${format}"]`).first().click();
 
       await expect(page.locator('#pay')).toContainText(text);
-      await expect(page.locator('#book-submit')).toHaveText(`Оплатить ${price} →`);
+      await expect(page.locator('#book [data-pay-in]')).toHaveText([`Российской картой — ${roubles} →`, `Зарубежной картой — ${euros} →`]);
     });
   }
 
@@ -286,7 +300,7 @@ test.describe('окно брони', () => {
 
     await page.locator('main [data-book="teardown"]').click();
 
-    await expect(page.locator('#book-submit')).toHaveText('Отправить заявку →');
+    await expect(page.locator('#book [data-pay-in]:visible')).toHaveText(['Отправить заявку →']);
   });
 
   for (const [locale, home] of Object.entries(HOMES)) {

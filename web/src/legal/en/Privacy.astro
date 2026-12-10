@@ -5,19 +5,19 @@ import { links, merchant } from '../../site.config';
 
 const { merchantName, country } = contentIn('en').legal;
 ---
-<Legal title="Privacy policy" description="What data ritis.dev collects, why, and how it handles it." revised="2026-11-29">
+<Legal title="Privacy policy" description="What data ritis.dev collects, why, and how it handles it." revised="2026-12-09">
   <h2>Who processes the data</h2>
   <p>{merchantName}, {country}, identification number {merchant.registryId} — the Contractor under the <a href="/en/offer/">public offer</a>, “we” below. Questions about data go to <a href={`mailto:${links.email}`}>{links.email}</a>.</p>
 
   <h2>What data we receive</h2>
   <ul>
-    <li><b>Booking form:</b> name, email or Telegram, the description of the task, links and the chosen format.</li>
+    <li><b>Booking form:</b> name, email or Telegram, the description of the task, links and the chosen format, and for a card payment, the email the payment service asks for.</li>
     <li><b>Consent:</b> the time of the booking, the date of the offer revision you accepted when you asked for the work to start immediately after payment, and the language of the site in which you accepted it.</li>
-    <li><b>Booking and payment details:</b> the booking number, its status, the amount, the order number at the payment provider and refund details. Card data is entered on the page of the provider Flitt and is not passed to us.</li>
+    <li><b>Booking and payment details:</b> the booking number, its status, the amount and currency, the order number at the payment service and refund details; for a transfer, its details from the bank statement: the amount, the date and the sender. Card data is entered on the page of the payment service Lava and is not passed to us.</li>
     <li><b>Correspondence and calls:</b> emails, messenger messages and project materials you send. We record calls only if you ask us to.</li>
     <li><b>Technical data:</b> the IP address, browser details and the pages requested get into the hosting servers’ logs automatically.</li>
   </ul>
-  <p>The site uses no cookies, analytics or advertising trackers. The browser’s storage (localStorage) keeps only the colour theme you chose; it is not sent to the server. The payment page is Flitt’s website, with its own rules.</p>
+  <p>The site uses no cookies, analytics or advertising trackers. The browser’s storage (localStorage) keeps only the colour theme you chose; it is not sent to the server. The card payment page is Lava’s website, with its own rules.</p>
 
   <h2>Why</h2>
   <ul>
@@ -32,9 +32,10 @@ const { merchantName, country } = contentIn('en').legal;
   <h2>Who receives the data</h2>
   <p>Only those without whom the site and the work on the order cannot run, and only to the extent they need:</p>
   <ul>
-    <li><b>Flitt</b> (Georgia) — accepting payments and refunding money: the amount, the order description and your email if you gave one;</li>
+    <li><b>Lava</b> (Lavalane LTD, Cyprus) — accepting card payments and refunding money: the amount and currency, the format ordered, the booking number and the email you gave for the payment;</li>
+    <li><b>TBC Bank</b> (Georgia) — accepting bank transfers and refunding money by transfer: the amount, the payment reference with the booking number and the sender’s details passed on by their bank;</li>
     <li><b>Google</b> — hosting of the site and its server side (Firebase Hosting, Google Cloud, booking data stored in a European Union region), Google Meet video calls and email;</li>
-    <li><b>Telegram and other messengers</b> — correspondence with you if you chose that channel, and notifications to us about payments and refunds of bookings: the booking number, the format, the name and contact from the form, as well as about bookings that need a manual check: the booking number and the reason;</li>
+    <li><b>Telegram and other messengers</b> — correspondence with you if you chose that channel, and notifications to us about bookings awaiting a transfer: the booking number, the format and the amount; about payments and refunds: the booking number, the format, the name and contact from the form and, except for refunds, the amount; about bookings that need a manual check: the booking number and the reason;</li>
     <li><b>development services and AI models</b> — repository hosting, CI and the AI models used in the work on the order, under the rules of clause 9.2 of the <a href="/en/offer/">offer</a>;</li>
     <li><b>banks and payment systems</b> — if you dispute a payment: details of the order, the correspondence and the delivery of the work.</li>
   </ul>

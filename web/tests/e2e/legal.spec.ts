@@ -7,9 +7,9 @@ import { expect, test } from './fixtures';
 // of the offer: set offer_revision in shared/catalog.json to the publication date, then update
 // the hash of every language whose text changed.
 const OFFER_TEXT_SHA256: Record<string, string> = {
-  ru: 'da641b74cb8516ea22952e12ffaf2ebc1c6147a121aca9d1ea0c2de33110061f',
-  ka: '7e57770dcb727e872586df3e159b330576487b9be3cb7881c15e5ba7e1ffe647',
-  en: '5bbac910495cc36122042ecf47100d1098ac2a494a3efdd86ca955f3773b139b',
+  ru: '474a4831814b7162c29fad4c93faa45d90775116381d8207457d4faa19825b48',
+  ka: '2b0eb3d37e57fbf68f36e43dc3721b8348b13f2fbcdfb0dbe53fde52b768d4cb',
+  en: '10571da09e93f2bb6879ea8f645bac7c99f8b6f09b6ce227e9966069f033a1e3',
 };
 
 const NBSP = String.fromCharCode(0xa0);
@@ -109,7 +109,8 @@ for (const locale of Object.keys(SITES)) {
       await page.goto(offerOf(locale));
       const offer = text(await page.locator('main').textContent());
       await page.goto(home);
-      const checkboxes = (await page.locator('#book .paid-only').allTextContents()).map(text);
+      // The two boxes the customer ticks; the email field beside them is not part of the offer.
+      const checkboxes = (await page.locator('#book label.consent').allTextContents()).map(text);
 
       const hash = createHash('sha256').update([offer, ...checkboxes].join('\n')).digest('hex');
 
@@ -129,6 +130,9 @@ for (const locale of Object.keys(SITES)) {
 
 for (const [locale, { home, pages }] of Object.entries(SITES)) {
   test(`[${locale}] внутренние ссылки ведут на существующие страницы и разделы и не уводят на другой язык`, async ({ page, request }) => {
+    // Every page of the language and every link on it: about 20 s alone, past 30 s beside the
+    // rest of the suite on a loaded machine.
+    test.slow();
     const links = new Set<string>();
     const strays: string[] = [];
     for (const path of [home, ...pages.map(([, p]) => p)]) {

@@ -24,5 +24,7 @@ class LoggingNotifier:
                 log.info("money returned on booking: id=%s", booking.id)
             case NoticeKind.NEEDS_REVIEW:
                 log.error("booking needs review: id=%s reason=%s", booking.id, notice.reason)
+            case NoticeKind.AWAITING_TRANSFER:
+                log.info("booking awaits a transfer: id=%s price=%s", booking.id, booking.price)
             case _:
                 assert_never(notice.kind)

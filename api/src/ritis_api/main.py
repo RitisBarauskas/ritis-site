@@ -12,7 +12,13 @@ from fastapi import FastAPI
 from google.cloud import firestore
 
 from ritis_api.adapters.firestore import FirestoreBookingRepository
-from ritis_api.adapters.flitt import TEST_PROVIDER, FlittNotifications, FlittPaymentProvider
+from ritis_api.adapters.lava import (
+    CURRENCIES,
+    NOTICE_READ_LAG,
+    LavaClient,
+    LavaNotices,
+    LavaPaymentProvider,
+)
 from ritis_api.adapters.log_notifier import LoggingNotifier
 from ritis_api.adapters.memory import InMemoryBookingRepository
 from ritis_api.adapters.telegram import TelegramNotifier
@@ -20,11 +26,12 @@ from ritis_api.app.catalog import load_catalog
 from ritis_api.app.confirm_payment import ConfirmPayment
 from ritis_api.app.deliver_notices import DeliverNotices
 from ritis_api.app.open_booking import OpenBooking
+from ritis_api.app.record_transfer import RecordTransfer
 from ritis_api.app.runtime import Clock, IdFactory
 from ritis_api.app.sweep import Sweep
 from ritis_api.cloud_logging import CloudLoggingFormatter
 from ritis_api.http.app import Lifespan, create_app
-from ritis_api.http.flitt import flitt_checkout_settings
+from ritis_api.http.lava import lava_checkout_settings
 from ritis_api.ports.notifications import Notifier
 from ritis_api.ports.payments import PaymentProvider
 from ritis_api.ports.storage import BookingRepository
@@ -44,11 +51,13 @@ def build_app(settings: Settings | None = None) -> FastAPI:
 
     return compose(
         settings,
-        provider=FlittPaymentProvider.connect(
-            http,
-            merchant_id=settings.flitt_merchant_id,
-            secret_key=settings.flitt_secret_key.get_secret_value(),
-            base_url=settings.flitt_base_url,
+        provider=LavaPaymentProvider(
+            LavaClient(
+                http,
+                api_key=settings.lava_api_key.get_secret_value(),
+                base_url=settings.lava_base_url,
+            ),
+            settings.lava_offers,
         ),
         repository=_repository(settings),
         notifier=_notifier(settings, http),
@@ -69,6 +78,16 @@ def compose(
     lifespan: Lifespan | None = None,
 ) -> FastAPI:
     """Wire the use cases to the given adapters: build_app passes the real ones, tests fakes."""
+    catalog = load_catalog(settings.catalog_path)
+    unsold = sorted(set(catalog.charged_formats) - set(settings.lava_offers))
+    if unsold:
+        # A booking of such a format would fail at its checkout, after the customer filled in
+        # the form: refused at start instead.
+        raise ValueError(f"no Lava offer for {', '.join(unsold)} (RITIS_LAVA_OFFERS)")
+    unpaid = sorted(catalog.currencies - CURRENCIES - catalog.paid_by_transfer)
+    if unpaid:
+        # Neither Lava nor a transfer takes it: a booking in it could not be paid at all.
+        raise ValueError(f"no way to pay in {', '.join(unpaid)} (catalog: paid_by_transfer)")
     deliver_notices = DeliverNotices(repository=repository, notifier=notifier)
     confirm_payment = ConfirmPayment(
         repository=repository,
@@ -76,15 +95,15 @@ def compose(
         notices=deliver_notices,
         clock=clock,
         recheck_interval=timedelta(seconds=settings.recheck_interval_seconds),
+        unconfirmed_after=NOTICE_READ_LAG,
     )
     open_booking = OpenBooking(
         repository=repository,
         provider=provider,
         confirm_payment=confirm_payment,
-        catalog=load_catalog(settings.catalog_path),
-        settings=flitt_checkout_settings(
-            settings.api_base_url, lifetime_seconds=settings.checkout_lifetime_seconds
-        ),
+        catalog=catalog,
+        settings=lava_checkout_settings(settings.api_base_url),
+        notices=deliver_notices,
         clock=clock,
         new_id=new_id,
     )
@@ -92,19 +111,18 @@ def compose(
         repository=repository,
         confirm_payment=confirm_payment,
         deliver_notices=deliver_notices,
-        checkout_lifetime=timedelta(seconds=settings.checkout_lifetime_seconds),
+        recheck_after=timedelta(seconds=settings.payment_recheck_seconds),
         clock=clock,
     )
     return create_app(
         open_booking=open_booking,
         confirm_payment=confirm_payment,
-        flitt_notifications=FlittNotifications.for_merchant(
-            merchant_id=settings.flitt_merchant_id,
-            secret_key=settings.flitt_secret_key.get_secret_value(),
-        ),
+        lava_notices=LavaNotices(settings.lava_webhook_key.get_secret_value()),
+        record_transfer=RecordTransfer(repository=repository, notices=deliver_notices, clock=clock),
         sweep=sweep,
         site_url=settings.site_url,
         sweep_token=settings.sweep_token.get_secret_value() if settings.sweep_token else None,
+        owner_token=settings.owner_token.get_secret_value() if settings.owner_token else None,
         lifespan=lifespan,
     )
 
@@ -139,5 +157,4 @@ def _notifier(settings: Settings, http: httpx.Client) -> Notifier:
         http,
         token=settings.telegram_bot_token.get_secret_value(),
         chat_id=settings.telegram_chat_id,
-        test_provider=TEST_PROVIDER,
     )

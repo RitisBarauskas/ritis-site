@@ -26,9 +26,10 @@ const API_PATHS = [
   '/api/health',
   '/api/bookings',
   '/api/bookings/AbC123',
-  '/api/payments/flitt/notification',
-  '/api/payments/flitt/return',
+  '/api/payments/lava/notice',
+  '/api/payments/lava/return',
   '/api/internal/sweep',
+  '/api/internal/bookings/AbC123/transfer',
 ];
 
 test('правило «no-cache» для страниц: все страницы да, /api нет', () => {

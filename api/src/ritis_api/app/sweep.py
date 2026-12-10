@@ -2,9 +2,12 @@
 
 A payment's outcome comes with the provider's notice, or when the customer's page asks. If
 neither happens, the booking would wait unpaid until the retention deletes it, with the money
-taken. So a checkout that has outlived its lifetime is read from the provider here, and read
-again a lifetime later while the provider still gives no outcome. Then the notices a down
-messenger left are delivered.
+taken. So an open payment nobody told us about for a while is read from the provider here, and
+read again as long again later while it stays open. So is an order the provider told was paid
+while its read did not show the charge, whatever became of the booking, until the charge shows
+or a human looks (Booking.awaited_attempt). Any other order already taken as expired is not: a
+payment completed after that comes only with the provider's notice (app/confirm_payment.py).
+Then the notices a down messenger left are delivered.
 """
 
 from __future__ import annotations
@@ -41,13 +44,13 @@ class Sweep:
         repository: BookingRepository,
         confirm_payment: ConfirmPayment,
         deliver_notices: DeliverNotices,
-        checkout_lifetime: timedelta,
+        recheck_after: timedelta,
         clock: Clock,
     ) -> None:
         self._repository = repository
         self._confirm_payment = confirm_payment
         self._deliver_notices = deliver_notices
-        self._checkout_lifetime = checkout_lifetime
+        self._recheck_after = recheck_after
         self._clock = clock
 
     def run(self) -> bool:
@@ -60,7 +63,7 @@ class Sweep:
     def _read_payments(self, started: datetime, *, until: datetime) -> bool:
         failed = in_a_row = 0
         due = self._repository.with_open_payments_older_than(
-            started - self._checkout_lifetime, self.BATCH
+            started - self._recheck_after, self.BATCH
         )
         for booking in due:
             if self._clock() >= until:

@@ -1,8 +1,9 @@
-"""Test doubles. FakeProvider is held to the same contract suite as the real Flitt adapter."""
+"""Test doubles. FakeProvider is held to the same contract suite as the real Lava adapter."""
 
 from __future__ import annotations
 
 import itertools
+import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Literal, assert_never
@@ -11,7 +12,7 @@ from ritis_api.adapters.memory import InMemoryBookingRepository
 from ritis_api.domain.booking import Booking, NoticeKind, OwnerNotice
 from ritis_api.domain.identifiers import BookingId, OrderId
 from ritis_api.domain.money import Money
-from ritis_api.domain.payment import Charged, NotCharged, Outcome, PaymentReport
+from ritis_api.domain.payment import Charged, NotCharged, Outcome, PaymentAttempt, PaymentReport
 from ritis_api.ports.notifications import NotifierError
 from ritis_api.ports.payments import (
     Checkout,
@@ -45,10 +46,16 @@ class Ids:
         return f"{next(self._counter):032x}"
 
 
+def payment_id(order_id: OrderId) -> str:
+    """The id FakeProvider gives an order, shaped as Lava's: what its notices name."""
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, f"fake-provider/{order_id}"))
+
+
 class FakeProvider:
     """A provider whose orders the test settles, as a customer and the provider would."""
 
     name = "fake"
+    lifetime = timedelta(hours=1)
 
     def __init__(self) -> None:
         self.checkout_requests: list[CheckoutRequest] = []
@@ -62,6 +69,7 @@ class FakeProvider:
         self.report_calls = 0
         self._prices: dict[OrderId, Money] = {}
         self._reports: dict[OrderId, PaymentReport] = {}
+        self._by_payment_id: dict[str, OrderId] = {}
 
     def open_checkout(self, request: CheckoutRequest) -> Checkout:
         self.checkout_requests.append(request)
@@ -71,15 +79,23 @@ class FakeProvider:
             raise PaymentProviderError(f"duplicate order {request.order_id}")
         self._prices[request.order_id] = request.amount
         self._reports[request.order_id] = NotCharged(Outcome.PENDING)
+        self._by_payment_id[payment_id(request.order_id)] = request.order_id
         if self.lose_next_reply:
             self.lose_next_reply = False
             raise PaymentProviderError("timeout: the order was created, the reply was lost")
         return Checkout(
             checkout_url=f"https://pay.example/{request.order_id}",
-            provider_payment_id=f"pay-{request.order_id}",
+            provider_payment_id=payment_id(request.order_id),
+            lifetime=self.lifetime,
         )
 
-    def report(self, order_id: OrderId) -> PaymentReport:
+    def report(self, attempt: PaymentAttempt) -> PaymentReport:
+        # Read by the provider's own id, as a real provider does.
+        if attempt.provider_payment_id is None:
+            raise OrderNotFoundError(attempt.order_id)
+        order_id = self._by_payment_id.get(attempt.provider_payment_id)
+        if order_id is None:
+            raise OrderNotFoundError(attempt.provider_payment_id)
         self.report_calls += 1
         if self.report_error is not None:
             raise self.report_error
@@ -92,7 +108,10 @@ class FakeProvider:
     # --- what happens on the provider's side -------------------------------------------------
 
     def approve(self, order_id: OrderId, charged: Money | None = None) -> None:
-        self._still_open(order_id)
+        # Whether Lava takes a payment on an invoice whose first payment failed is not known:
+        # taken here, so the booking is proven to record it.
+        if self._reports[order_id] != NotCharged(Outcome.DECLINED):
+            self._still_open(order_id)
         amount = charged or self._prices[order_id]
         self._reports[order_id] = Charged(amount, Money.zero(amount.currency))
 
@@ -100,23 +119,15 @@ class FakeProvider:
         self._still_open(order_id)
         self._reports[order_id] = NotCharged(Outcome.DECLINED)
 
-    def expire(self, order_id: OrderId) -> None:
-        self._still_open(order_id)
-        self._reports[order_id] = NotCharged(Outcome.EXPIRED)
-
     def lose(self, order_id: OrderId) -> None:
         """The provider no longer knows the order: another merchant now, or its data reset."""
         del self._reports[order_id]
 
     def _still_open(self, order_id: OrderId) -> None:
-        # The port's contract: one checkout is one try, a settled order never changes outcome.
+        # A paid order never changes outcome. One the booking took as expired is still open
+        # here, as at Lava, which never says an order expired: a payment under way as the
+        # checkout's lifetime ended may complete late.
         assert self._reports[order_id] == NotCharged(Outcome.PENDING), f"{order_id} is settled"
-
-    def refund(self, order_id: OrderId, amount: Money) -> None:
-        """A refund made in the provider's merchant portal."""
-        current = self._reports[order_id]
-        assert isinstance(current, Charged)
-        self._reports[order_id] = Charged(current.amount, current.refunded + amount)
 
 
 class RacingRepository:
@@ -154,8 +165,8 @@ class RacingRepository:
     def find_by_idempotency_key(self, key: str) -> Booking | None:
         return self._inner.find_by_idempotency_key(key)
 
-    def find_by_order_id(self, order_id: OrderId) -> Booking | None:
-        return self._inner.find_by_order_id(order_id)
+    def find_by_payment_id(self, payment_id: str) -> Booking | None:
+        return self._inner.find_by_payment_id(payment_id)
 
     def with_unsent_notices(self, limit: int) -> list[Booking]:
         return self._inner.with_unsent_notices(limit)
@@ -176,6 +187,7 @@ class RecordingNotifier:
         self.paid: list[str] = []
         self.refunded: list[str] = []
         self.review: list[str] = []
+        self.awaiting_transfer: list[str] = []
         self.broken = False
         self.tries = 0
 
@@ -190,6 +202,8 @@ class RecordingNotifier:
                 self.refunded.append(booking.id)
             case NoticeKind.NEEDS_REVIEW:
                 self.review.append(booking.id)
+            case NoticeKind.AWAITING_TRANSFER:
+                self.awaiting_transfer.append(booking.id)
             case _:
                 assert_never(notice.kind)
 

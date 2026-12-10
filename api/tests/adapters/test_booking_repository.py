@@ -23,7 +23,9 @@ from ritis_api.ports.storage import (
     DuplicateIdempotencyKeyError,
 )
 from tests.fakes import NOW
-from tests.support import booking, emulated_firestore
+from tests.support import PAYMENT_ID, booking, emulated_firestore
+
+HOUR = timedelta(hours=1)
 
 
 @pytest.fixture(params=["memory", pytest.param("firestore", marks=pytest.mark.firestore)])
@@ -45,8 +47,10 @@ def lived_through_everything() -> Booking:
             created_at=NOW,
             status=AttemptStatus.DECLINED,
             checkout_url="https://pay.example/order-1",
+            expires_at=NOW + timedelta(minutes=15, microseconds=222222),
             provider_payment_id="p-1",
             checked_at=NOW + timedelta(minutes=1, microseconds=111111),
+            announced_paid_at=NOW + timedelta(minutes=2, microseconds=333333),
         ),
         PaymentAttempt(
             order_id=OrderId("order-2"),
@@ -91,15 +95,25 @@ def test_changes_are_kept_only_when_saved(repository: BookingRepository) -> None
     assert repository.get(stored.id).attempts[0].status.value == "failed"
 
 
-def test_finds_by_idempotency_key_and_order(repository: BookingRepository) -> None:
-    repository.add(booking())
+def test_finds_by_idempotency_key_and_by_the_provider_s_payment_id(
+    repository: BookingRepository,
+) -> None:
+    stored = booking()
+    stored.attach_checkout(OrderId("order-1"), "https://pay.example/1", PAYMENT_ID, HOUR)
+    repository.add(stored)
     by_key = repository.find_by_idempotency_key("key-0000000000000001")
-    by_order = repository.find_by_order_id(OrderId("order-1"))
+    by_payment = repository.find_by_payment_id(PAYMENT_ID)
     assert by_key is not None
-    assert by_order is not None
-    assert by_key.id == by_order.id == "a" * 32
+    assert by_payment is not None
+    assert by_key.id == by_payment.id == "a" * 32
     assert repository.find_by_idempotency_key("key-0000000000000002") is None
-    assert repository.find_by_order_id(OrderId("order-2")) is None
+    assert repository.find_by_payment_id("00000000-0000-4000-8000-000000000000") is None
+
+
+def test_the_customer_s_email_is_kept(repository: BookingRepository) -> None:
+    repository.add(booking())
+
+    assert repository.get(BookingId("a" * 32)).customer.email == "a@b.c"
 
 
 def test_one_booking_per_idempotency_key(repository: BookingRepository) -> None:
@@ -146,7 +160,7 @@ def test_finds_open_payments_older_than_a_cutoff_the_oldest_first(
         attempt = opened.current_attempt
         assert attempt is not None
         attempt.created_at = NOW - timedelta(minutes=minutes_ago)
-        opened.attach_checkout(attempt.order_id, f"https://pay.example/{n}", f"payment-{n}")
+        opened.attach_checkout(attempt.order_id, f"https://pay.example/{n}", f"payment-{n}", HOUR)
         repository.add(opened)
     repository.add(booking(booking_id="4" * 32, key="key-0000000000000004"))  # no checkout yet
 
@@ -165,10 +179,10 @@ def test_a_payment_looked_at_since_waits_behind_the_others(
         attempt = opened.current_attempt
         assert attempt is not None
         attempt.created_at = NOW - timedelta(minutes=40 - n)
-        opened.attach_checkout(attempt.order_id, f"https://pay.example/{n}", f"payment-{n}")
+        opened.attach_checkout(attempt.order_id, f"https://pay.example/{n}", f"payment-{n}", HOUR)
         repository.add(opened)
     looked = repository.get(BookingId("1" * 32))
-    looked.looked_at_open_payment(OrderId("order-1"), NOW - timedelta(minutes=20))
+    looked.looked_at_payment(OrderId("order-1"), NOW - timedelta(minutes=20))
     repository.save(looked)
 
     found = repository.with_open_payments_older_than(NOW - timedelta(minutes=15), limit=10)

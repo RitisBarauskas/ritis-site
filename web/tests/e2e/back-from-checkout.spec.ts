@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures';
-import { agree, answer, booking, CHECKOUT, fakeCheckout, fillForm, ID, openDialog, statusSequence } from './booking-mocks';
+import { agree, answer, booking, CHECKOUT, fakeCheckout, fillForm, ID, openDialog, payIn, statusSequence } from './booking-mocks';
 
 // Playwright turns Chrome's back/forward cache off; browsers of real people keep it on,
 // and a page restored from it comes back exactly as it was left. Such a restore fires
@@ -15,15 +15,15 @@ test.describe('возврат со страницы оплаты кнопкой 
     await openDialog(page);
     await fillForm(page);
     await agree(page);
-    await page.locator('#book-submit').click();
+    await payIn(page).click();
     await expect(page).toHaveURL(CHECKOUT);
 
     await page.goBack({ waitUntil: 'commit' });
 
     // Still open: the page came back from the cache, not from a fresh load.
     await expect(page.locator('#book')).toHaveAttribute('open');
-    await expect(page.locator('#book-submit')).toBeEnabled();
-    await expect(page.locator('#book-submit')).toHaveText('Оплатить 200 € →');
+    await expect(payIn(page)).toBeEnabled();
+    await expect(payIn(page)).toHaveText('Зарубежной картой — 200 € →');
   });
 
   test('страница брони: статус проверяется заново', async ({ page }) => {

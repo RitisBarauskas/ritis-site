@@ -3,13 +3,20 @@ from __future__ import annotations
 import pytest
 
 from ritis_api.adapters.memory import InMemoryBookingRepository
-from ritis_api.app.confirm_payment import ConfirmPayment, UnknownOrderError
+from ritis_api.app.confirm_payment import ConfirmPayment, NotChargedYetError, UnknownOrderError
 from ritis_api.app.open_booking import OpenBooking
-from ritis_api.domain.booking import Booking, BookingStatus
-from ritis_api.domain.identifiers import OrderId
+from ritis_api.domain.booking import Booking, BookingStatus, ProviderCase
 from ritis_api.domain.money import Currency, Money
 from ritis_api.ports.payments import PaymentProviderError
-from tests.conftest import PRICE, make_confirm_payment, order_of, start_command
+from tests.conftest import (
+    LIFETIME,
+    PRICE,
+    UNCONFIRMED,
+    make_confirm_payment,
+    order_of,
+    payment_of,
+    start_command,
+)
 from tests.fakes import Clock, FakeProvider, RacingRepository, RecordingNotifier
 
 
@@ -26,10 +33,10 @@ def test_a_payment_is_recorded_and_announced_once(
     booking: Booking,
 ) -> None:
     provider.approve(order_of(booking))
-    assert confirm_payment.confirm(order_of(booking)).status is BookingStatus.PAID
+    assert confirm_payment.confirm(payment_of(booking)).status is BookingStatus.PAID
     version = repository.get(booking.id).version
 
-    assert confirm_payment.confirm(order_of(booking)).status is BookingStatus.PAID
+    assert confirm_payment.confirm(payment_of(booking)).status is BookingStatus.PAID
     assert notifier.paid == [booking.id]
     assert repository.get(booking.id).version == version, "a repeat must not write"
 
@@ -41,10 +48,12 @@ def test_a_partial_refund_is_not_announced_as_a_payment(
     booking: Booking,
 ) -> None:
     provider.approve(order_of(booking))
-    confirm_payment.confirm(order_of(booking))
-    provider.refund(order_of(booking), Money(5000, Currency.EUR))
-    assert confirm_payment.confirm(order_of(booking)).status is BookingStatus.PAID
-    assert notifier.paid == [booking.id]
+    confirm_payment.confirm(payment_of(booking))
+
+    refunded = confirm_payment.refer(payment_of(booking), ProviderCase.REFUNDED_IN_PART)
+
+    assert refunded.status is BookingStatus.NEEDS_REVIEW
+    assert (notifier.paid, notifier.review) == ([booking.id], [booking.id])
 
 
 def test_every_new_problem_is_announced_for_review(
@@ -54,19 +63,254 @@ def test_every_new_problem_is_announced_for_review(
     booking: Booking,
 ) -> None:
     provider.approve(order_of(booking), charged=Money(30000, Currency.EUR))
-    assert confirm_payment.confirm(order_of(booking)).status is BookingStatus.NEEDS_REVIEW
-    provider.refund(order_of(booking), Money(30001, Currency.EUR))
-    confirm_payment.confirm(order_of(booking))
+    assert confirm_payment.confirm(payment_of(booking)).status is BookingStatus.NEEDS_REVIEW
+
+    confirm_payment.refer(payment_of(booking), ProviderCase.CHARGEBACK)
+    confirm_payment.refer(payment_of(booking), ProviderCase.CHARGEBACK)
+
     assert notifier.paid == []
     assert notifier.review == [booking.id, booking.id]
 
 
-def test_a_refund_made_in_the_provider_portal_is_picked_up(
+def test_a_full_refund_made_in_the_provider_cabinet_refunds_the_booking(
+    confirm_payment: ConfirmPayment,
+    provider: FakeProvider,
+    notifier: RecordingNotifier,
+    booking: Booking,
+) -> None:
+    provider.approve(order_of(booking))
+    confirm_payment.confirm(payment_of(booking))
+
+    refunded = confirm_payment.refunded(payment_of(booking))
+
+    assert refunded.status is BookingStatus.REFUNDED
+    assert refunded.attempt(order_of(booking)).refunded == PRICE
+    assert notifier.refunded == [booking.id]
+
+
+def test_a_refund_of_a_payment_not_recorded_yet_reads_the_payment_first(
     confirm_payment: ConfirmPayment, provider: FakeProvider, booking: Booking
 ) -> None:
     provider.approve(order_of(booking))
-    provider.refund(order_of(booking), PRICE)
-    assert confirm_payment.confirm(order_of(booking)).status is BookingStatus.REFUNDED
+
+    assert confirm_payment.refunded(payment_of(booking)).status is BookingStatus.REFUNDED
+
+
+def test_a_refund_of_an_unpaid_order_waits_for_the_payment(
+    confirm_payment: ConfirmPayment,
+    repository: InMemoryBookingRepository,
+    booking: Booking,
+) -> None:
+    with pytest.raises(NotChargedYetError):
+        confirm_payment.refunded(payment_of(booking))
+
+    assert repository.get(booking.id).status is BookingStatus.AWAITING_PAYMENT
+
+
+def test_a_paid_notice_ahead_of_the_provider_s_read_is_asked_again_not_expired(
+    confirm_payment: ConfirmPayment,
+    provider: FakeProvider,
+    repository: InMemoryBookingRepository,
+    clock: Clock,
+    booking: Booking,
+) -> None:
+    # Past the checkout's lifetime the provider still shows the order unpaid; its notice says
+    # it was paid. Closed as expired, the order would never be read again.
+    clock.advance(LIFETIME.total_seconds())
+
+    with pytest.raises(NotChargedYetError):
+        confirm_payment.paid(payment_of(booking))
+    assert repository.get(booking.id).status is BookingStatus.AWAITING_PAYMENT
+
+    provider.approve(order_of(booking))
+    assert confirm_payment.paid(payment_of(booking)).status is BookingStatus.PAID
+
+
+def test_a_paid_notice_the_read_calls_failed_is_flagged_not_recorded_declined(
+    confirm_payment: ConfirmPayment,
+    provider: FakeProvider,
+    notifier: RecordingNotifier,
+    repository: InMemoryBookingRepository,
+    clock: Clock,
+    booking: Booking,
+) -> None:
+    # The first card failed and was recorded; Lava then tells of a payment its read still
+    # calls failed. Answered "declined", the one message that carries the payment is gone.
+    provider.decline(order_of(booking))
+    confirm_payment.confirm(payment_of(booking))
+
+    with pytest.raises(NotChargedYetError):
+        confirm_payment.paid(payment_of(booking))
+    assert (repository.get(booking.id).status, notifier.review) == (BookingStatus.DECLINED, [])
+
+    clock.advance(UNCONFIRMED.total_seconds())
+    # Flagged, and still not acknowledged: Lava keeps telling, and each telling reads again.
+    with pytest.raises(NotChargedYetError):
+        confirm_payment.paid(payment_of(booking))
+    flagged = repository.get(booking.id)
+    assert flagged.status is BookingStatus.NEEDS_REVIEW
+    assert flagged.review_reason == (
+        f"order {order_of(booking)}: {ProviderCase.PAYMENT_UNCONFIRMED.value}"
+    )
+    assert notifier.review == [booking.id]
+
+    # The owner is told once.
+    with pytest.raises(NotChargedYetError):
+        confirm_payment.paid(payment_of(booking))
+    assert notifier.review == [booking.id]
+
+    # The read catches up with a later telling: the payment, and the flag it alone raised goes.
+    provider.approve(order_of(booking))
+    paid = confirm_payment.paid(payment_of(booking))
+    assert (paid.status, paid.review_reason, notifier.paid) == (
+        BookingStatus.PAID,
+        None,
+        [booking.id],
+    )
+
+
+def test_an_order_told_paid_is_closed_by_its_charge_or_a_human_never_by_the_clock(
+    confirm_payment: ConfirmPayment,
+    notifier: RecordingNotifier,
+    clock: Clock,
+    booking: Booking,
+) -> None:
+    with pytest.raises(NotChargedYetError):
+        confirm_payment.paid(payment_of(booking))
+    clock.advance(LIFETIME.total_seconds())
+
+    # The customer's page and the sweep, past the checkout's lifetime: not "expired, pay again".
+    assert confirm_payment.refresh(booking.id).status is BookingStatus.AWAITING_PAYMENT
+    assert confirm_payment.reconcile(booking.id).status is BookingStatus.AWAITING_PAYMENT
+
+    # Lava stopped telling; the sweep flags what its read still does not show.
+    clock.advance((UNCONFIRMED - LIFETIME).total_seconds())
+    assert confirm_payment.reconcile(booking.id).status is BookingStatus.NEEDS_REVIEW
+    assert notifier.review == [booking.id]
+
+
+def test_the_charge_read_after_a_paid_notice_is_the_payment(
+    confirm_payment: ConfirmPayment,
+    provider: FakeProvider,
+    notifier: RecordingNotifier,
+    clock: Clock,
+    booking: Booking,
+) -> None:
+    with pytest.raises(NotChargedYetError):
+        confirm_payment.paid(payment_of(booking))
+    clock.advance(LIFETIME.total_seconds())
+    provider.approve(order_of(booking))
+
+    assert confirm_payment.refresh(booking.id).status is BookingStatus.PAID
+    assert (notifier.paid, notifier.review) == ([booking.id], [])
+
+
+def test_a_charge_read_past_the_lag_is_the_payment_not_a_flag(
+    confirm_payment: ConfirmPayment,
+    provider: FakeProvider,
+    notifier: RecordingNotifier,
+    clock: Clock,
+    open_booking: OpenBooking,
+) -> None:
+    # The usual timing of the sweep's second read, and of Lava's later tellings.
+    for read in ("notice", "sweep"):
+        booking = open_booking.start(start_command(key=f"key-of-the-{read}-read"))
+        with pytest.raises(NotChargedYetError):
+            confirm_payment.paid(payment_of(booking))
+        clock.advance(UNCONFIRMED.total_seconds())
+        provider.approve(order_of(booking))
+
+        if read == "notice":
+            settled = confirm_payment.paid(payment_of(booking))
+        else:
+            settled = confirm_payment.reconcile(booking.id)
+
+        assert (settled.status, settled.review_reason) == (BookingStatus.PAID, None), read
+    assert notifier.review == []
+
+
+def test_an_order_told_paid_is_not_closed_by_a_read_that_says_declined(
+    confirm_payment: ConfirmPayment,
+    provider: FakeProvider,
+    repository: InMemoryBookingRepository,
+    booking: Booking,
+) -> None:
+    with pytest.raises(NotChargedYetError):
+        confirm_payment.paid(payment_of(booking))
+    provider.decline(order_of(booking))
+
+    confirm_payment.confirm(payment_of(booking))
+    confirm_payment.refresh(booking.id)
+    confirm_payment.reconcile(booking.id)
+
+    stored = repository.get(booking.id)
+    assert stored.status is BookingStatus.AWAITING_PAYMENT
+    assert not stored.can_retry_payment, "the customer is not offered a second payment"
+
+
+def test_an_expiry_decided_before_a_paid_notice_was_stored_is_not_applied_after_it(
+    repository: InMemoryBookingRepository,
+    provider: FakeProvider,
+    notifier: RecordingNotifier,
+    clock: Clock,
+    confirm_payment: ConfirmPayment,
+    booking: Booking,
+) -> None:
+    # The page's poll reads the order unpaid past its lifetime and decides "expired"; Lava's
+    # notice of the payment is stored between that read and the poll's write.
+    clock.advance(LIFETIME.total_seconds())
+
+    def notice() -> None:
+        with pytest.raises(NotChargedYetError):
+            confirm_payment.paid(payment_of(booking))
+
+    racing = RacingRepository(repository, notice, race_on="save")
+    poll = make_confirm_payment(racing, provider, notifier, clock)
+
+    assert poll.refresh(booking.id).status is BookingStatus.AWAITING_PAYMENT
+    assert racing.raced
+    stored = repository.get(booking.id)
+    assert stored.current_attempt is not None
+    assert stored.current_attempt.announced_paid_at is not None
+    assert (stored.status, stored.can_retry_payment) == (BookingStatus.AWAITING_PAYMENT, False)
+
+
+@pytest.mark.parametrize("flagged_by", ["sweep", "notice"])
+def test_a_charge_recorded_while_the_order_was_being_flagged_is_not_flagged_after_it(
+    flagged_by: str,
+    repository: InMemoryBookingRepository,
+    provider: FakeProvider,
+    notifier: RecordingNotifier,
+    clock: Clock,
+    confirm_payment: ConfirmPayment,
+    booking: Booking,
+) -> None:
+    # Past the lag, one path reads the told-paid order unpaid and decides to flag it; the
+    # other, whose read already shows the charge, stores it between that read and that write.
+    with pytest.raises(NotChargedYetError):
+        confirm_payment.paid(payment_of(booking))
+    clock.advance(UNCONFIRMED.total_seconds())
+
+    def charge_shows() -> None:
+        provider.approve(order_of(booking))
+        if flagged_by == "sweep":
+            confirm_payment.paid(payment_of(booking))
+        else:
+            confirm_payment.reconcile(booking.id)
+
+    racing = RacingRepository(repository, charge_shows, race_on="save")
+    flagging = make_confirm_payment(racing, provider, notifier, clock)
+
+    if flagged_by == "sweep":
+        flagging.reconcile(booking.id)
+    else:
+        with pytest.raises(NotChargedYetError):
+            flagging.paid(payment_of(booking))
+
+    assert racing.raced
+    stored = repository.get(booking.id)
+    assert (stored.status, stored.review_reason) == (BookingStatus.PAID, None)
+    assert (notifier.paid, notifier.review) == ([booking.id], [])
 
 
 def test_unknown_orders_and_orders_of_another_provider(
@@ -75,13 +319,13 @@ def test_unknown_orders_and_orders_of_another_provider(
     booking: Booking,
 ) -> None:
     with pytest.raises(UnknownOrderError):
-        confirm_payment.confirm(OrderId("nobody-knows"))
+        confirm_payment.confirm("00000000-0000-4000-8000-000000000000")
 
     stored = repository.get(booking.id)
     stored.attempts[0].provider = "another-provider"
     repository.save(stored)
     with pytest.raises(UnknownOrderError):
-        confirm_payment.confirm(order_of(booking))
+        confirm_payment.confirm(payment_of(booking))
 
 
 def test_a_payment_survives_a_concurrent_change_of_the_booking(
@@ -90,26 +334,17 @@ def test_a_payment_survives_a_concurrent_change_of_the_booking(
     notifier: RecordingNotifier,
     clock: Clock,
     confirm_payment: ConfirmPayment,
-    open_booking: OpenBooking,
+    booking: Booking,
 ) -> None:
-    # The first checkout was created at the provider but its reply was lost, so a repeat of the
-    # request opened a second one. The customer pays the second; the orphan expires, and its
-    # notification races with the payment's.
-    provider.lose_next_reply = True
-    with pytest.raises(PaymentProviderError):
-        open_booking.start(start_command())
-    booking = open_booking.start(start_command())
-    orphan, paid = booking.attempts[0].order_id, order_of(booking)
-    provider.expire(orphan)
-    provider.approve(paid)
-
-    racing = RacingRepository(repository, lambda: confirm_payment.confirm(orphan), race_on="save")
+    # The page's poll records the payment between our read of the booking and our write.
+    provider.approve(order_of(booking))
+    racing = RacingRepository(
+        repository, lambda: confirm_payment.refresh(booking.id), race_on="save"
+    )
     ours = make_confirm_payment(racing, provider, notifier, clock)
 
-    assert ours.confirm(paid).status is BookingStatus.PAID
-    stored = repository.get(booking.id)
-    assert stored.status is BookingStatus.PAID, "the payment must be written, not lost"
-    assert stored.attempt(orphan).status.value == "expired", "and so must the competitor's change"
+    assert ours.confirm(payment_of(booking)).status is BookingStatus.PAID
+    assert repository.get(booking.id).status is BookingStatus.PAID
     assert notifier.paid == [booking.id]
 
 
@@ -122,7 +357,7 @@ def test_a_broken_notifier_does_not_lose_the_payment(
 ) -> None:
     provider.approve(order_of(booking))
     notifier.broken = True
-    confirm_payment.confirm(order_of(booking))
+    confirm_payment.confirm(payment_of(booking))
     assert repository.get(booking.id).status is BookingStatus.PAID
 
 

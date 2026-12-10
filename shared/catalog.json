@@ -1,41 +1,23 @@
 {
   "currency": { "ru": "EUR", "ka": "GEL", "en": "EUR" },
-  "offer_revision": "2026-12-07",
+  "also_sold_in": { "ru": ["RUB"] },
+  "paid_by_transfer": ["GEL"],
+  "offer_revision": "2026-12-10",
   "formats": {
     "start": {
-      "price_minor": { "EUR": 20000, "GEL": 60000 },
-      "description": {
-        "ru": "ritis.dev — Технический старт: репозиторий под вашу задачу",
-        "ka": "ritis.dev — ტექნიკური სტარტი: რეპოზიტორია თქვენი ამოცანისთვის",
-        "en": "ritis.dev — Technical start: a repository for your task"
-      }
+      "price_minor": { "EUR": 20000, "GEL": 60000, "RUB": 2000000 }
     },
     "launch": {
-      "price_minor": { "EUR": 50000, "GEL": 150000 },
-      "description": {
-        "ru": "ritis.dev — Подготовка к запуску: исправления в вашем репозитории",
-        "ka": "ritis.dev — გაშვებისთვის მომზადება: შესწორებები თქვენს რეპოზიტორიაში",
-        "en": "ritis.dev — Launch preparation: fixes in your repository"
-      }
+      "price_minor": { "EUR": 50000, "GEL": 150000, "RUB": 5000000 }
     },
     "foundation": {
       "starts_with": "start",
-      "from_minor": { "EUR": 200000, "GEL": 600000 },
-      "description": {
-        "ru": "ritis.dev — Технический старт, первый этап «Фундамента»",
-        "ka": "ritis.dev — ტექნიკური სტარტი, „ფუნდამენტის“ პირველი ეტაპი",
-        "en": "ritis.dev — Technical start, the first stage of the Foundation"
-      }
+      "from_minor": { "EUR": 200000, "GEL": 600000, "RUB": 20000000 }
     },
     "subscription": {
       "starts_with": "start",
-      "from_minor": { "EUR": 100000, "GEL": 300000 },
-      "per": "month",
-      "description": {
-        "ru": "ritis.dev — Технический старт, первый этап разработки по подписке",
-        "ka": "ritis.dev — ტექნიკური სტარტი, გამოწერით შემუშავების პირველი ეტაპი",
-        "en": "ritis.dev — Technical start, the first stage of the development subscription"
-      }
+      "from_minor": { "EUR": 100000, "GEL": 300000, "RUB": 10000000 },
+      "per": "month"
     }
   }
 }

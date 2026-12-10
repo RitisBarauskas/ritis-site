@@ -8,11 +8,12 @@ class Currency(StrEnum):
     EUR = "EUR"
     USD = "USD"
     GEL = "GEL"
+    RUB = "RUB"
 
 
 @dataclass(frozen=True, slots=True)
 class Money:
-    """An amount in minor units (cents, tetri) of one currency. Never a float."""
+    """An amount in minor units (cents, tetri, kopecks) of one currency. Never a float."""
 
     amount_minor: int
     currency: Currency

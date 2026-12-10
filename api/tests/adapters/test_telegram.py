@@ -7,7 +7,7 @@ import json
 import httpx
 import pytest
 
-from ritis_api.adapters.telegram import TEST_PAYMENTS, TelegramNotifier
+from ritis_api.adapters.telegram import TelegramNotifier
 from ritis_api.domain.booking import Booking, Customer, NoticeKind, OwnerNotice
 from ritis_api.ports.notifications import NotifierError
 from tests.fakes import NOW
@@ -44,7 +44,7 @@ def test_sends_the_booking_to_the_owner_chat_as_plain_text() -> None:
     assert body["chat_id"] == 42
     assert "parse_mode" not in body, "a customer's name must stay text, never markup"
     # The privacy policy lists for this channel the number, the format, the name and the contact.
-    assert body["text"] == f"Оплачена бронь {'a' * 32}\nstart\nAnna <b> — @anna"
+    assert body["text"] == f"Оплачена бронь {'a' * 32}: 200.00 EUR\nstart\nAnna <b> — @anna"
 
 
 def test_a_flag_carries_its_reason() -> None:
@@ -81,6 +81,21 @@ def test_an_unreachable_api_is_a_notifier_error_without_the_token() -> None:
     assert caught.value.__suppress_context__
 
 
+def test_an_awaited_transfer_carries_nothing_a_stranger_typed() -> None:
+    texts: list[str] = []
+
+    def bot_api(request: httpx.Request) -> httpx.Response:
+        texts.append(json.loads(request.content)["text"])
+        return httpx.Response(200, json={"ok": True})
+
+    notice = OwnerNotice(NoticeKind.AWAITING_TRANSFER, NOW)
+    notifier(httpx.MockTransport(bot_api)).send(notice, customer_booking())
+
+    # No name, no contact: such a booking costs nothing to make, and its text would reach the
+    # owner's chat, links and all. The name comes with the payment, once the owner records it.
+    assert texts == [f"Бронь {'a' * 32} ждёт перевода: 200.00 EUR\nstart"]
+
+
 def test_a_refund_names_the_booking_and_the_customer() -> None:
     texts: list[str] = []
 
@@ -91,24 +106,5 @@ def test_a_refund_names_the_booking_and_the_customer() -> None:
     notice = OwnerNotice(NoticeKind.REFUNDED, NOW)
     notifier(httpx.MockTransport(bot_api)).send(notice, customer_booking())
 
-    # A part as much as the whole: how much went back is in Flitt's portal.
+    # A part as much as the whole: how much went back is in Lava's cabinet.
     assert texts == [f"Возврат по брони {'a' * 32}\nstart\nAnna <b> — @anna"]
-
-
-def test_a_payment_through_the_test_provider_says_so() -> None:
-    texts: list[str] = []
-
-    def bot_api(request: httpx.Request) -> httpx.Response:
-        texts.append(json.loads(request.content)["text"])
-        return httpx.Response(200, json={"ok": True})
-
-    # The booking's payment went through "fake"; only that provider is named as a test one.
-    client = httpx.Client(transport=httpx.MockTransport(bot_api))
-    marking = TelegramNotifier(client, token=TOKEN, chat_id=42, test_provider="fake")
-    other = TelegramNotifier(client, token=TOKEN, chat_id=42, test_provider="flitt-test")
-
-    marking.send(PAID, customer_booking())
-    other.send(PAID, customer_booking())
-
-    assert texts[0] == f"{TEST_PAYMENTS}\n{texts[1]}"
-    assert not texts[1].startswith(TEST_PAYMENTS)

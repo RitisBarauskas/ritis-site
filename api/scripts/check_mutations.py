@@ -99,8 +99,8 @@ MUTATIONS = [
     ),
     M(
         "domain/booking.py",
-        "if attempt.status in {attempt_status, AttemptStatus.APPROVED}:",
-        "if attempt.status in {attempt_status}:",
+        "if told_paid or attempt.status in {attempt_status, AttemptStatus.APPROVED}:",
+        "if told_paid or attempt.status in {attempt_status}:",
         "test_a_failure_after_approval_is_stale",
     ),
     M(
@@ -133,62 +133,7 @@ MUTATIONS = [
         "if False:",
         "test_a_report_cannot_refund_in_another_currency_than_it_charged",
     ),
-    # Flitt: signature, notifications, replies.
-    M(
-        "adapters/flitt/signature.py",
-        "for name in sorted(fields):",
-        "for name in sorted(fields, reverse=True):",
-        "test_matches_the_documented_example",
-    ),
-    M(
-        "adapters/flitt/signature.py",
-        "return hmac.compare_digest(received.encode(), self.sign(fields).encode())",
-        "return True",
-        "test_rejects_tampered_or_missing_signatures",
-    ),
-    M(
-        "adapters/flitt/notifications.py",
-        'if str(payload.get("merchant_id")) != str(self._merchant_id):',
-        "if False:",
-        "test_a_notification_for_another_merchant",
-    ),
-    M(
-        "adapters/flitt/notifications.py",
-        "if not isinstance(order_id, str) or not order_id:",
-        "if not isinstance(order_id, str):",
-        "test_a_notification_without_an_order",
-    ),
-    M(
-        "adapters/flitt/provider.py",
-        '"delayed": "N",',
-        "",
-        "test_a_signed_request_for_one_try_per_order",
-    ),
-    M(
-        "adapters/flitt/provider.py",
-        'self._amount("actual_amount")',
-        'self._amount("amount")',
-        "test_the_charge_is_what_the_card_paid_not_what_was_asked",
-    ),
-    M(
-        "adapters/flitt/provider.py",
-        'raw = self._reply.get("actual_currency")',
-        'raw = self._reply.get("currency")',
-        "test_the_charge_is_what_the_card_paid_not_what_was_asked",
-    ),
-    M(
-        "adapters/flitt/provider.py",
-        'refunded = charged if status == "reversed" else Money.zero(currency)',
-        "refunded = Money.zero(currency)",
-        "test_a_full_reversal_without_an_amount_refunds_the_whole_charge",
-    ),
-    M(
-        "adapters/flitt/client.py",
-        "if signed_reply and not self._signer.verify(reply):",
-        "if False:",
-        "test_unusable_status_replies and tampered",
-    ),
-    M("adapters/flitt/client.py", '"1018": OrderNotFoundError,', "", "test_recorded_unknown_order"),
+    # Storage: a stale copy never overwrites a newer one.
     M(
         "adapters/memory.py",
         "if stored.version != booking.version:",
@@ -198,8 +143,8 @@ MUTATIONS = [
     # Confirming payments.
     M(
         "app/confirm_payment.py",
-        "if booking is None or not self._holds(booking.attempt(order_id)):",
-        "if booking is None:",
+        "if booking is None or attempt is None or not self._holds(attempt):",
+        "if booking is None or attempt is None:",
         "test_unknown_orders_and_orders_of_another_provider",
     ),
     M(
@@ -259,12 +204,6 @@ MUTATIONS = [
     ),
     M(
         "app/open_booking.py",
-        "customer_email=contact if _EMAIL.match(contact) else None,",
-        "customer_email=contact,",
-        "test_a_telegram_handle_is_not_passed_as_email",
-    ),
-    M(
-        "app/open_booking.py",
         "return self._repeat(twin, command)",
         "raise",
         "test_a_twin_request_answers_with_the_winners_checkout",
@@ -296,53 +235,11 @@ MUTATIONS = [
     ),
     M(
         "app/open_booking.py",
-        "description=self._catalog.offer(booking.format).description(booking.language),",
-        "description=self._catalog.offer(booking.format).description(Language.RU),",
-        "test_the_checkout_speaks_the_language_the_customer_booked_in",
-    ),
-    M(
-        "app/open_booking.py",
         "language=command.language,",
         "language=Language.RU,",
         "test_the_checkout_speaks_the_language_the_customer_booked_in",
     ),
-    M(
-        "http/flitt.py",
-        "language = Language(lang) if lang in set(Language) else Language.RU",
-        "language = Language.RU",
-        "test_the_customer_comes_back_to_the_booking_page_in_their_language",
-    ),
-    M(
-        "http/flitt.py",
-        '?booking={{booking_id}}&lang={{language}}",',
-        '?booking={{booking_id}}",',
-        "test_the_customer_comes_back_to_the_booking_page_in_their_language",
-    ),
-    M(
-        "app/catalog.py",
-        "missing = set(Language) - set(self.description)",
-        "missing: set[Language] = set()",
-        "test_rejects_a_broken_catalog and no_georgian_description",
-    ),
-    # Wiring of Flitt's inbound path.
-    M(
-        "http/flitt.py",
-        'notification_url=f"{api_base_url}{NOTIFICATION_PATH}",',
-        'notification_url=f"{api_base_url}{RETURN_PATH}",',
-        "test_the_notification_url_handed_to_the_provider_reaches_the_handler",
-    ),
-    M(
-        "main.py",
-        "FlittNotifications.for_merchant(\n            merchant_id=settings.flitt_merchant_id,\n            secret_key=settings.flitt_secret_key.get_secret_value(),",
-        "FlittNotifications.for_merchant(\n            merchant_id=settings.flitt_merchant_id,\n            secret_key='not-the-key',",
-        "test_the_app_is_wired_end_to_end",
-    ),
-    M(
-        "main.py",
-        "FlittNotifications.for_merchant(\n            merchant_id=settings.flitt_merchant_id,\n            secret_key=settings.flitt_secret_key.get_secret_value(),",
-        "FlittNotifications.for_merchant(\n            merchant_id=0,\n            secret_key=settings.flitt_secret_key.get_secret_value(),",
-        "test_the_app_is_wired_end_to_end",
-    ),
+    # Settings: an unknown name stops the start.
     M(
         "settings.py",
         "if unknown:",
@@ -352,21 +249,15 @@ MUTATIONS = [
     # Each format is booked at its own price and reads as itself at the provider.
     M(
         "app/open_booking.py",
-        "price=self._catalog.offer(command.booking_format).price(command.language),",
-        "price=next(iter(self._catalog.offers.values())).price(command.language),",
-        "test_charges_and_names_the_format_that_was_booked",
+        "offer = self._catalog.offer(command.booking_format)",
+        "offer = next(iter(self._catalog.offers.values()))",
+        "test_charges_the_price_of_the_format_booked",
     ),
     M(
         "app/open_booking.py",
-        "price=self._catalog.offer(command.booking_format).price(command.language),",
-        "price=self._catalog.offer(command.booking_format).price(Language.RU),",
+        "return offer.price(command.language, command.currency)",
+        "return offer.price(Language.RU, command.currency)",
         "test_a_booking_is_charged_in_the_currency_of_its_language",
-    ),
-    M(
-        "app/open_booking.py",
-        "description=self._catalog.offer(booking.format).description(booking.language),",
-        "description=next(iter(self._catalog.offers.values())).description(booking.language),",
-        "test_charges_and_names_the_format_that_was_booked",
     ),
     M(
         "app/catalog.py",
@@ -395,10 +286,9 @@ MUTATIONS = [
     # Each language sells in its currency, and every price is given in each one sold in.
     M(
         "app/catalog.py",
-        "lang: Money(minor[currency], currency) for lang, currency in parsed.currency.items()",
-        "lang: Money(minor[currency], currency)"
-        " for lang in parsed.currency for currency in [parsed.currency[Language.RU]]",
-        "test_a_booking_is_priced_in_the_currency_of_its_language",
+        "tuple(Money(minor[c], c) for c in parsed.also_sold_in.get(language, ())),",
+        "(),",
+        "test_a_language_also_sells_in_the_currencies_it_names",
     ),
     M(
         "app/catalog.py",
@@ -419,24 +309,6 @@ MUTATIONS = [
         "test_rejects_a_broken_catalog and price_in_a_currency_not_sold_in",
     ),
     # HTTP edges.
-    M(
-        "http/flitt.py",
-        "order_id = notifications.order_id_of(payload)",
-        'order_id = payload["order_id"]',
-        "test_a_forged_notification_is_rejected_without_touching_the_order",
-    ),
-    M(
-        "http/flitt.py",
-        "except UnknownOrderError:",
-        "except Exception:",
-        "test_when_the_order_cannot_be_read_flitt_is_told_to_retry",
-    ),
-    M(
-        "http/flitt.py",
-        "valid = booking is not None and re.fullmatch(BOOKING_ID_PATTERN, booking)",
-        "valid = booking is not None",
-        "test_a_return_without_a_valid_booking_id",
-    ),
     M(
         "http/schemas.py",
         'raise ValueError("the policies must be accepted before paying")',
@@ -485,9 +357,9 @@ MUTATIONS = [
     ),
     M(
         "adapters/firestore.py",
-        '"order_ids": [a.order_id for a in booking.attempts],',
-        '"order_ids": [],',
-        "test_finds_by_idempotency_key_and_order and firestore",
+        '"payment_ids": [\n            a.provider_payment_id for a in booking.attempts if a.provider_payment_id is not None\n        ],',
+        '"payment_ids": [],',
+        "test_finds_by_idempotency_key_and_by_the_provider_s_payment_id and firestore",
         marks="firestore",
     ),
     M(
@@ -520,8 +392,8 @@ MUTATIONS = [
     # Retention: the privacy policy keeps an unpaid form 30 days from the last try to pay.
     M(
         "domain/booking.py",
-        "        if any(a.charged is not None or a.refunded is not None for a in self.attempts):\n            return None\n",
-        "",
+        "a.charged is not None or a.refunded is not None or a.announced_paid_at is not None",
+        "False",
         "test_a_booking_that_took_money_is_kept",
     ),
     M(
@@ -600,14 +472,14 @@ MUTATIONS = [
     # A repeated request never hands out a dead order; no answer of the API is cached.
     M(
         "app/open_booking.py",
-        "if booking.open_checkout_url is not None and self._outlived(booking):",
+        "if attempt is not None and attempt.outlived(self._clock()):",
         "if False:",
         "test_a_repeat_after_the_checkout_lifetime_asks_the_provider_first",
     ),
     M(
-        "app/open_booking.py",
-        "return attempt is not None and attempt.created_at + lifetime <= self._clock()",
-        "return attempt is not None",
+        "domain/payment.py",
+        "return self.expires_at is not None and self.expires_at <= now",
+        "return self.expires_at is not None",
         "test_a_repeat_within_the_lifetime_does_not_ask_the_provider",
     ),
     M(
@@ -618,7 +490,7 @@ MUTATIONS = [
     ),
     M(
         "http/internal.py",
-        "if not hmac.compare_digest(given, expected):",
+        'if not hmac.compare_digest((authorization or "").encode(), f"Bearer {token}".encode()):',
         "if False:",
         "test_the_sweep_needs_its_token",
     ),
@@ -730,9 +602,9 @@ MUTATIONS = [
     # The sweep: only with its token, and a run that could not deliver fails loudly.
     M(
         "http/internal.py",
-        "if sweep_token is None:",
+        "if token is None:",
         "if False:",
-        "test_without_a_sweep_token_the_route_does_not_exist",
+        "test_without_their_tokens_the_routes_do_not_exist",
     ),
     M(
         "http/internal.py",
@@ -769,8 +641,8 @@ MUTATIONS = [
     M(
         "main.py",
         # Indented as an argument of ConfirmPayment: create_app's deliver_notices= ends the same.
-        "        notices=deliver_notices,",
-        "        notices=DeliverNotices(repository=repository, notifier=LoggingNotifier()),",
+        "        notices=deliver_notices,\n        clock=clock,\n        recheck_interval",
+        "        notices=DeliverNotices(repository=repository, notifier=LoggingNotifier()),\n        clock=clock,\n        recheck_interval",
         "test_a_repeat_that_finds_the_payment_tells_the_owner",
     ),
     # Logs on Cloud Run: each line JSON with its level, uvicorn's included.
@@ -806,7 +678,7 @@ MUTATIONS = [
         "test_a_secret_that_is_not_one_clean_token_stops_the_start",
     ),
     # Open payments found before the retention, the sweep's budget, bounded reads, refunds of
-    # any size, test payments marked, secrets never echoed.
+    # any size, secrets never echoed.
     M(
         "settings.py",
         'extra="forbid", hide_input_in_errors=True',
@@ -827,15 +699,15 @@ MUTATIONS = [
     ),
     M(
         "domain/booking.py",
-        "        if attempt is None:\n            return None\n        return attempt.checked_at or attempt.created_at",
+        "        return None if attempt is None else _last_seen(attempt)",
         "        return None",
         "test_an_open_payment_counts_from_its_try_until_it_is_settled",
     ),
     M(
         "app/sweep.py",
-        "            started - self._checkout_lifetime, self.BATCH",
-        "            started + self._checkout_lifetime, self.BATCH",
-        "test_a_checkout_within_its_lifetime_is_left_to_its_notice",
+        "            started - self._recheck_after, self.BATCH",
+        "            started + self._recheck_after, self.BATCH",
+        "test_an_open_payment_seen_lately_is_left_to_its_notice",
     ),
     M(
         "app/sweep.py",
@@ -881,31 +753,13 @@ MUTATIONS = [
         "test_a_store_out_of_reach_is_told_within_seconds",
         marks="firestore",
     ),
-    M(
-        "adapters/telegram.py",
-        "test = attempt is not None and attempt.provider == self._test_provider",
-        "test = False",
-        "test_a_payment_through_the_test_provider_says_so",
-    ),
-    M(
-        "main.py",
-        "test_provider=TEST_PROVIDER,",
-        "test_provider=None,",
-        "test_notices_say_when_a_booking_was_paid_through_the_test_merchant",
-    ),
-    # A sweep no single booking can jam, its queue moving on; retention by money; the test
-    # merchant as a provider of its own.
+    # A sweep no single booking can jam, its queue moving on; retention by money; an order
+    # settled only with the provider that holds it.
     M(
         "app/confirm_payment.py",
         "        except OrderNotFoundError:\n            return self._record(",
         "        except KeyError:\n            return self._record(",
         "test_an_order_the_provider_lost_goes_to_a_human",
-    ),
-    M(
-        "app/confirm_payment.py",
-        "booking, lambda b: b.apply_report(order_id, report, self._clock()) or looked_at(b)",
-        "booking, lambda b: b.apply_report(order_id, report, self._clock())",
-        "test_orders_the_provider_keeps_open_go_to_the_back_of_the_queue",
     ),
     M(
         "app/confirm_payment.py",
@@ -969,8 +823,8 @@ MUTATIONS = [
     ),
     M(
         "domain/booking.py",
-        'self._flag(f"order {order_id}: unknown to the provider")',
-        "pass",
+        "            self._flag(reason)\n",
+        "            pass\n",
         "test_an_order_the_provider_lost_is_flagged",
     ),
     M(
@@ -987,11 +841,740 @@ MUTATIONS = [
         "test_a_store_out_of_reach_is_told_within_seconds and silent",
         marks="firestore",
     ),
+    # Lava (PR: payments through Lava).
     M(
-        "adapters/flitt/provider.py",
-        "name=TEST_PROVIDER if merchant_id == TEST_MERCHANT_ID else PROVIDER",
-        "name=PROVIDER",
-        "test_the_test_merchant_is_a_provider_of_its_own",
+        "adapters/lava/client.py",
+        "if response.status_code == httpx.codes.NOT_FOUND:",
+        "if False:",
+        "test_an_invoice_lava_does_not_know_is_not_found",
+    ),
+    M(
+        "adapters/lava/client.py",
+        "names = sorted(str(name)[:40] for name in details)[:5]",
+        "names = sorted(str(v) for v in details.values())[:5]",
+        "test_lava_s_refusal_is_named_without_what_it_repeats_of_the_request",
+    ),
+    M(
+        "adapters/lava/provider.py",
+        "        if offer is None:\n",
+        "        if False:\n",
+        "test_a_format_without_a_lava_offer_is_not_sent",
+    ),
+    M(
+        "adapters/lava/provider.py",
+        "if request.amount.currency not in CURRENCIES:",
+        "if False:",
+        "test_lari_are_not_sent_to_lava",
+    ),
+    M(
+        "adapters/lava/provider.py",
+        'not payment_url.startswith("https://")',
+        "False",
+        "test_an_answer_that_opens_no_checkout_is_a_provider_error",
+    ),
+    M(
+        "adapters/lava/provider.py",
+        'if reply.get("id") != payment_id:',
+        "if False:",
+        "test_a_report_we_cannot_trust_is_a_provider_error",
+    ),
+    M(
+        "adapters/lava/provider.py",
+        "minor != minor.to_integral_value() or ",
+        "",
+        "test_a_report_we_cannot_trust_is_a_provider_error",
+    ),
+    M(
+        "adapters/lava/provider.py",
+        'if status == "FAILED":',
+        'if status == "DECLINED":',
+        "test_a_declined_order_is_not_charged",
+    ),
+    M(
+        "adapters/lava/provider.py",
+        '_PENDING = frozenset({"NEW", "IN_PROGRESS"})',
+        '_PENDING = frozenset({"NEW"})',
+        "test_an_invoice_in_payment_is_still_pending",
+    ),
+    M(
+        "adapters/lava/provider.py",
+        '"amount": float(major(request.amount)),',
+        '"amount": float(request.amount.amount_minor),',
+        "test_an_invoice_is_opened_on_the_format_s_offer_for_the_booked_amount",
+    ),
+    M(
+        "adapters/lava/provider.py",
+        '"email": request.customer_email,',
+        '"email": None,',
+        "test_an_invoice_is_opened_on_the_format_s_offer_for_the_booked_amount",
+    ),
+    M(
+        "adapters/lava/provider.py",
+        '_CHECKOUT_LANGUAGES = {"ru": "RU", "en": "EN"}',
+        '_CHECKOUT_LANGUAGES = {"en": "EN"}',
+        "test_the_checkout_speaks_the_customer_s_language_or_english",
+    ),
+    M(
+        "adapters/lava/notices.py",
+        'return hmac.compare_digest((given_key or "").encode(), self._key)',
+        "return True",
+        "test_only_the_webhook_key_is_authentic",
+    ),
+    M(
+        "adapters/lava/notices.py",
+        'whole = data.get("refund_type") == "full"',
+        'whole = data.get("refund_type") != "partial"',
+        "test_reads_what_the_notice_is_about",
+    ),
+    M(
+        "adapters/lava/notices.py",
+        'if event == "chargeback.initiated":',
+        "if False:",
+        "test_reads_what_the_notice_is_about",
+    ),
+    M(
+        "adapters/lava/notices.py",
+        "if event not in _PAYMENT_EVENTS:",
+        "if False:",
+        "test_events_no_booking_holds_are_left_alone",
+    ),
+    M(
+        "http/lava.py",
+        "        if not notices.authentic(api_key):\n",
+        "        if False:\n",
+        "test_a_notice_without_the_webhook_key_changes_nothing",
+    ),
+    M(
+        "http/lava.py",
+        'return PlainTextResponse("not yet", status_code=409)',
+        'return PlainTextResponse("OK")',
+        "test_a_refund_of_an_invoice_not_paid_yet_is_asked_again",
+    ),
+    M(
+        "http/lava.py",
+        "elif read.event is LavaEvent.REFUNDED:",
+        "elif False:",
+        "test_a_full_refund_refunds_the_booking_and_tells_the_owner",
+    ),
+    M(
+        "app/confirm_payment.py",
+        "if attempt.outlived(self._clock()) and report.outcome is Outcome.PENDING:",
+        "if report.outcome is Outcome.PENDING:",
+        "test_a_checkout_still_taking_payments_is_read_again_only_as_long_later",
+    ),
+    M(
+        "app/confirm_payment.py",
+        "if attempt.outlived(self._clock()) and report.outcome is Outcome.PENDING:",
+        "if False:",
+        "test_a_checkout_that_lapsed_unpaid_is_closed",
+    ),
+    M(
+        "app/confirm_payment.py",
+        "        if charged is None:\n            raise NotChargedYetError",
+        "        if False:\n            raise NotChargedYetError",
+        "test_a_refund_of_an_unpaid_order_waits_for_the_payment",
+    ),
+    M(
+        "app/confirm_payment.py",
+        "whole = Charged(amount=charged, refunded=charged)",
+        "whole = Charged(amount=charged, refunded=Money.zero(charged.currency))",
+        "test_a_full_refund_made_in_the_provider_cabinet_refunds_the_booking",
+    ),
+    M(
+        "app/confirm_payment.py",
+        "        if attempt.charged is None:\n            booking = self._settle(booking, attempt.order_id)",
+        "        if False:\n            booking = self._settle(booking, attempt.order_id)",
+        "test_a_refund_of_a_payment_not_recorded_yet_reads_the_payment_first",
+    ),
+    M(
+        "domain/booking.py",
+        'return self.review_reason is not None and reason in self.review_reason.split("; ")',
+        "return False",
+        "test_what_only_a_human_can_settle_is_flagged_once",
+    ),
+    M(
+        "domain/booking.py",
+        "if attempt.provider_payment_id == payment_id:",
+        "if attempt.provider_payment_id != payment_id:",
+        "test_a_paid_notice_settles_the_booking_from_what_the_provider_says",
+    ),
+    M(
+        "adapters/memory.py",
+        "lambda b: any(a.provider_payment_id == payment_id for a in b.attempts)",
+        "lambda b: True",
+        "test_finds_by_idempotency_key_and_by_the_provider_s_payment_id and memory",
+    ),
+    M(
+        "app/catalog.py",
+        "if len(set(extra)) != len(extra) or self.currency.get(language) in extra:",
+        "if False:",
+        "test_rejects_a_broken_catalog and also_sold_in",
+    ),
+    M(
+        "app/catalog.py",
+        "        for money in prices.all:\n",
+        "        for money in (prices.own,):\n",
+        "test_a_language_also_sells_in_the_currencies_it_names",
+    ),
+    M(
+        "app/open_booking.py",
+        "booking_format=self._catalog.charged_as[booking.format],",
+        "booking_format=booking.format,",
+        "test_charges_the_format_a_package_starts_with",
+    ),
+    M(
+        "app/open_booking.py",
+        "booking.price.currency is not price.currency",
+        "False",
+        "test_a_repeat_in_another_currency_is_another_request",
+    ),
+    M(
+        "main.py",
+        "    if unsold:\n",
+        "    if False:\n",
+        "test_every_format_a_booking_is_charged_as_needs_its_lava_offer",
+    ),
+    M(
+        "settings.py",
+        "if not all(_UUID.fullmatch(offer) for offer in value.values()):",
+        "if False:",
+        "test_a_lava_offer_is_a_uuid",
+    ),
+    M(
+        "settings.py",
+        "lava_webhook_key: SecretStr = Field(min_length=32)",
+        "lava_webhook_key: SecretStr",
+        "test_a_secret_that_is_not_one_clean_token_stops_the_start",
+    ),
+    M(
+        "http/errors.py",
+        'return answer("currency_not_sold", 422)',
+        'return answer("currency_not_sold", 500)',
+        "test_a_currency_the_language_does_not_sell_in_is_refused_with_422",
+    ),
+    # Lava's link lifetime, refunds told apart, transfers to the owner's account (review of
+    # the Lava PR).
+    M(
+        "adapters/lava/provider.py",
+        "    Currency.EUR: timedelta(minutes=15),",
+        "    Currency.EUR: timedelta(minutes=60),",
+        "test_a_checkout_lives_as_long_as_lava_s_payment_link",
+    ),
+    M(
+        "adapters/lava/provider.py",
+        "lifetime=LINK_LIFETIME[request.amount.currency],",
+        "lifetime=LINK_LIFETIME[Currency.RUB],",
+        "test_a_checkout_lives_as_long_as_lava_s_payment_link",
+    ),
+    M(
+        "domain/booking.py",
+        "attempt.expires_at = attempt.created_at + lifetime",
+        "attempt.expires_at = attempt.created_at + lifetime * 4",
+        "test_a_checkout_lives_as_long_as_its_provider_takes_payments_through_it",
+    ),
+    M(
+        "domain/payment.py",
+        "return self.expires_at is not None and self.expires_at <= now",
+        "return self.expires_at is not None and self.expires_at < now",
+        "test_a_checkout_lives_as_long_as_its_provider_takes_payments_through_it",
+    ),
+    M(
+        "adapters/firestore.py",
+        '        "expires_at": attempt.expires_at,\n',
+        "",
+        "test_reads_back_what_was_stored",
+        marks="firestore",
+    ),
+    M(
+        "app/confirm_payment.py",
+        "return b.looked_at_payment(order_id, now) or applied or flagged",
+        "return applied or flagged",
+        "test_a_checkout_still_taking_payments_is_read_again_only_as_long_later",
+    ),
+    M(
+        "adapters/lava/notices.py",
+        '            raise ValueError("no webhook key")',
+        "            pass",
+        "test_an_empty_webhook_key_is_refused",
+    ),
+    M(
+        "adapters/lava/notices.py",
+        '    if not isinstance(raw, str):\n        raise InvalidNoticeError("no event type")',
+        '    if raw is None:\n        raise InvalidNoticeError("no event type")',
+        "test_a_notice_it_cannot_read_is_refused",
+    ),
+    M(
+        "adapters/lava/notices.py",
+        "case_id = data.get(_CASE_IDS[event])",
+        'case_id = data.get("refund_id")',
+        "test_reads_what_the_notice_is_about",
+    ),
+    M(
+        "adapters/lava/notices.py",
+        "not _CASE_ID.fullmatch(case_id)",
+        "not case_id",
+        "test_a_notice_it_cannot_read_is_refused",
+    ),
+    M(
+        "adapters/lava/notices.py",
+        '_CASE_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")',
+        '_CASE_ID = re.compile(r".{1,64}")',
+        "test_a_notice_it_cannot_read_is_refused",
+    ),
+    M(
+        "http/lava.py",
+        "confirm_payment.refer(read.payment_id, _CASES[read.event], read.case_id)",
+        "confirm_payment.refer(read.payment_id, _CASES[read.event])",
+        "test_a_second_partial_refund_is_a_case_of_its_own",
+    ),
+    M(
+        "domain/booking.py",
+        'return f"order {order_id}: {case.value}" + (f" ({case_id})" if case_id else "")',
+        'return f"order {order_id}: {case.value}"',
+        "test_a_second_partial_refund_is_a_case_of_its_own",
+    ),
+    M(
+        "app/confirm_payment.py",
+        "        if attempt.charged is None:\n            booking = self._settle(booking, order_id)",
+        "        if False:\n            booking = self._settle(booking, order_id)",
+        "test_a_partial_refund_ahead_of_its_payment_notice_finds_the_payment_first",
+    ),
+    M(
+        "http/lava.py",
+        "level = logging.ERROR if read.event is LavaEvent.PAID else logging.WARNING",
+        "level = logging.WARNING",
+        "test_an_invoice_of_no_booking_is_acknowledged",
+    ),
+    M(
+        "http/lava.py",
+        "valid = re.fullmatch(BOOKING_ID_PATTERN, booking_id)",
+        "valid = True",
+        "test_a_return_without_a_booking_of_ours_lands_on_an_error",
+    ),
+    M(
+        "app/open_booking.py",
+        "if not by_transfer and command.customer.email is None:",
+        "if False:",
+        "test_a_card_payment_without_an_email_is_refused_before_anything_is_stored",
+    ),
+    M(
+        "app/open_booking.py",
+        "by_transfer = price.currency in self._catalog.paid_by_transfer",
+        "by_transfer = False",
+        "TestPaidByTransfer",
+    ),
+    M(
+        "domain/booking.py",
+        "        self.unsent_notices.append(OwnerNotice(NoticeKind.AWAITING_TRANSFER, now))\n",
+        "",
+        "test_the_owner_is_told_to_watch_for_it_and_no_checkout_opens",
+    ),
+    M(
+        "app/open_booking.py",
+        "            return self._notices.deliver(booking)\n        return self._open_checkout",
+        "            return booking\n        return self._open_checkout",
+        "test_the_owner_is_told_to_watch_for_it_and_no_checkout_opens",
+    ),
+    M(
+        "app/open_booking.py",
+        "        if booking.current_attempt is not None and booking.current_attempt.by_transfer:\n            # Paid by transfer: there is no checkout to open, now or later.\n            return booking\n",
+        "",
+        "test_a_repeat_returns_the_same_booking_and_tells_no_one_again",
+    ),
+    # Round 2: a paid notice is never closed by the clock; what alerts; the way back from Lava.
+    M(
+        "http/lava.py",
+        "                confirm_payment.paid(read.payment_id)",
+        "                confirm_payment.confirm(read.payment_id)",
+        "test_a_notice_is_only_a_signal_the_provider_is_asked",
+    ),
+    M(
+        "http/lava.py",
+        'methods=["GET", "POST"]',
+        'methods=["GET"]',
+        "test_the_customer_comes_back_to_the_booking_page",
+    ),
+    M(
+        "http/lava.py",
+        'return CheckoutSettings(return_url_template=f"{api_base_url}{RETURN_PATH}")',
+        'return CheckoutSettings(return_url_template=f"{api_base_url}/back/{{language}}/{{booking_id}}")',
+        "test_the_address_lava_is_given_brings_the_customer_back",
+    ),
+    # Round 2: transfers recorded as the price only; no email kept for them; one way to pay.
+    M(
+        "app/record_transfer.py",
+        "if received != booking.price.amount_minor:",
+        "if False:",
+        "test_an_arrival_other_than_the_price_is_refused_and_changes_nothing",
+    ),
+    M(
+        "http/errors.py",
+        'return answer("not_the_price", 422)',
+        'return answer("booking_conflict", 409)',
+        "test_an_arrival_other_than_the_price_is_refused",
+    ),
+    M(
+        "http/schemas.py",
+        "if self.returned_minor > self.received_minor:",
+        "if False:",
+        "test_an_amount_that_is_no_amount_is_refused",
+    ),
+    M(
+        "app/open_booking.py",
+        "if by_transfer and command.customer.email is not None:",
+        "if False:",
+        "test_an_email_is_not_taken_and_nothing_is_stored",
+    ),
+    M(
+        "http/errors.py",
+        'return answer("email_not_taken", 422)',
+        'return answer("booking_conflict", 409)',
+        "test_a_booking_in_lari_with_an_email_is_refused",
+    ),
+    M(
+        "app/catalog.py",
+        "            if len(ways) > 1:",
+        "            if False:",
+        "test_a_language_sells_by_card_or_by_transfer_not_both",
+    ),
+    M(
+        "domain/booking.py",
+        "if self.status is BookingStatus.AWAITING_PAYMENT and attempt and attempt.is_open:",
+        "if self.status is BookingStatus.AWAITING_PAYMENT and attempt and (attempt.is_open or attempt.by_transfer):",
+        "test_a_booking_paid_by_transfer_is_never_read_from_a_provider",
+    ),
+    M(
+        "app/record_transfer.py",
+        "if attempt is None or not attempt.by_transfer:",
+        "if attempt is None:",
+        "test_a_booking_paid_by_card_is_not_the_owner_s_to_mark",
+    ),
+    M(
+        "app/record_transfer.py",
+        "Money(returned, currency)",
+        "Money(0, currency)",
+        "test_sent_back_in_full_refunds_the_booking",
+    ),
+    M(
+        "app/record_transfer.py",
+        "            return self._notices.deliver(booking)",
+        "            return booking",
+        "test_the_price_arrived_pays_the_booking_and_tells_the_owner_once",
+    ),
+    M(
+        "app/record_transfer.py",
+        "            except ConcurrentModificationError:\n                continue",
+        "            except ConcurrentModificationError:\n                raise",
+        "test_a_concurrent_change_of_the_booking_does_not_lose_the_record",
+    ),
+    M(
+        "http/internal.py",
+        "@router.post(TRANSFER_PATH, dependencies=[Depends(owner)])",
+        "@router.post(TRANSFER_PATH)",
+        "test_nobody_else_can_mark_a_booking_paid",
+    ),
+    M(
+        "http/internal.py",
+        "        _authorize(owner_token, authorization)",
+        "        _authorize(sweep_token, authorization)",
+        "test_nobody_else_can_mark_a_booking_paid",
+    ),
+    M(
+        "http/schemas.py",
+        "received_minor: int = Field(ge=1, le=100_000_000)",
+        "received_minor: int = Field(ge=0, le=100_000_000)",
+        "test_an_amount_that_is_no_amount_is_refused",
+    ),
+    M(
+        "http/schemas.py",
+        'payment="transfer" if by_transfer else "card",',
+        'payment="card",',
+        "test_a_booking_in_lari_shows_the_transfer_and_no_checkout",
+    ),
+    M(
+        "settings.py",
+        "        if self.owner_token is None:",
+        "        if False:",
+        "test_cloud_run_needs_the_owner_s_token",
+    ),
+    # The catalog names the currencies paid by transfer; one no language sells in is refused.
+    M(
+        "app/catalog.py",
+        "        parsed.paid_by_transfer,\n",
+        "        frozenset(),\n",
+        "test_names_the_currencies_paid_by_transfer",
+    ),
+    M(
+        "app/catalog.py",
+        '        if unsold:\n            raise ValueError(f"no language sells in',
+        '        if False:\n            raise ValueError(f"no language sells in',
+        "test_a_currency_paid_by_transfer_is_one_a_language_sells_in",
+    ),
+    M(
+        "main.py",
+        "    if unpaid:\n",
+        "    if False:\n",
+        "test_a_currency_neither_lava_nor_a_transfer_takes_stops_the_start",
+    ),
+    M(
+        "main.py",
+        "        notices=deliver_notices,\n        clock=clock,\n        new_id",
+        "        notices=DeliverNotices(repository=repository, notifier=LoggingNotifier()),\n        clock=clock,\n        new_id",
+        "test_a_booking_in_lari_tells_the_owner_through_the_same_messenger",
+    ),
+    M(
+        "app/catalog.py",
+        "        if currency is None:\n            return prices.own",
+        "        if currency is None:\n            return prices.all[-1]",
+        "test_a_language_also_sells_in_the_currencies_it_names",
+    ),
+    M(
+        "app/catalog.py",
+        "        if len(set(currencies)) != len(currencies):",
+        "        if False:",
+        "test_a_currency_is_priced_once_per_language",
+    ),
+    M(
+        "adapters/telegram.py",
+        'return f"Оплачена бронь {booking.id}: {booking.price}\\n{booking.format}\\n{who}"',
+        'return f"Оплачена бронь {booking.id}\\n{booking.format}\\n{who}"',
+        "test_sends_the_booking_to_the_owner_chat_as_plain_text",
+    ),
+    # Round 3: an order told paid ends charged or with a human; the notice's key before its
+    # body, a wrong key under its own alert; a transfer's window; the owner's chat.
+    M(
+        "app/confirm_payment.py",
+        "        if isinstance(report, Charged):\n            return self._record(booking, lambda b: b.apply_report(order_id, report, self._clock()))",
+        "        if False:\n            return self._record(booking, lambda b: b.apply_report(order_id, report, self._clock()))",
+        "test_a_paid_notice_ahead_of_the_provider_s_read_is_asked_again_not_expired",
+    ),
+    M(
+        "domain/booking.py",
+        "if attempt.announced_paid_at is not None or attempt.status is AttemptStatus.APPROVED:",
+        "if attempt.announced_paid_at is not None:",
+        "test_a_payment_the_provider_told_of_is_remembered_once",
+    ),
+    M(
+        "adapters/firestore.py",
+        '"announced_paid_at": attempt.announced_paid_at,',
+        '"announced_paid_at": None,',
+        "test_reads_back_what_was_stored and firestore",
+        marks="firestore",
+    ),
+    M(
+        "http/lava.py",
+        "                log.warning(WRONG_KEY)",
+        "                log.error(WRONG_KEY)",
+        "test_a_wrong_key_has_an_alert_of_its_own_not_the_errors_one",
+    ),
+    M(
+        "http/lava.py",
+        "        if not notices.authentic(api_key):\n",
+        "        _json_object(await request.body())\n        if not notices.authentic(api_key):\n",
+        "test_the_key_is_checked_before_the_body_is_parsed",
+    ),
+    M(
+        "http/lava.py",
+        'log.error("could not read a Lava notice: %s", exc)',
+        'log.warning("could not read a Lava notice: %s", exc)',
+        "test_a_notice_we_cannot_read_is_refused",
+    ),
+    M(
+        "http/lava.py",
+        "    if not isinstance(payload, dict):\n",
+        "    if False:\n",
+        "test_the_key_is_checked_before_the_body_is_parsed",
+    ),
+    M(
+        "domain/booking.py",
+        "TRANSFER_WINDOW = timedelta(days=14)",
+        "TRANSFER_WINDOW = timedelta(days=30)",
+        "test_a_transfer_is_given_two_weeks_and_its_booking_kept_well_past_them",
+    ),
+    M(
+        "domain/booking.py",
+        "        attempt.expires_at = now + TRANSFER_WINDOW\n",
+        "",
+        "test_a_transfer_is_given_two_weeks_and_its_booking_kept_well_past_them",
+    ),
+    M(
+        "domain/booking.py",
+        "if not waiting or attempt.by_transfer:",
+        "if not waiting:",
+        "test_a_transfer_never_takes_a_checkout",
+    ),
+    M(
+        "http/schemas.py",
+        "transfer_by=attempt.expires_at if attempt is not None and by_transfer else None,",
+        "transfer_by=None,",
+        "test_a_booking_in_lari_shows_the_transfer_and_no_checkout",
+    ),
+    M(
+        "adapters/telegram.py",
+        'return f"Бронь {booking.id} ждёт перевода: {booking.price}\\n{booking.format}"',
+        'return f"Бронь {booking.id} ждёт перевода: {booking.price}\\n{booking.format}\\n{who}"',
+        "test_an_awaited_transfer_carries_nothing_a_stranger_typed",
+    ),
+    # Round 4: an order told paid stays awaited, kept and read until its charge or a human,
+    # whatever became of its booking; a notice not recorded is not acknowledged.
+    M(
+        "domain/booking.py",
+        "        told_paid = attempt.announced_paid_at is not None\n",
+        "        told_paid = False\n",
+        "test_an_expiry_decided_before_a_paid_notice_was_stored_is_not_applied_after_it",
+    ),
+    M(
+        "domain/booking.py",
+        "        told_paid = attempt.announced_paid_at is not None\n",
+        "        told_paid = False\n",
+        "test_an_order_told_paid_is_not_closed_by_a_read_that_says_declined",
+    ),
+    M(
+        "domain/booking.py",
+        "a.refunded is not None or a.announced_paid_at is not None",
+        "a.refunded is not None",
+        "test_flagged_it_is_still_awaited_and_kept",
+    ),
+    M(
+        "domain/booking.py",
+        "if a is open_attempt or a.told_paid_unconfirmed]",
+        "if a is open_attempt]",
+        "test_a_payment_told_of_and_flagged_is_read_on_until_its_charge_shows",
+    ),
+    M(
+        "domain/payment.py",
+        "return self.announced_paid_at is not None and self.charged is None",
+        "return self.announced_paid_at is not None",
+        "test_its_charge_settles_the_flag_it_alone_raised",
+    ),
+    M(
+        "domain/booking.py",
+        "if self.review_reason == unconfirmed and not paid_elsewhere:",
+        "if self.review_reason == unconfirmed:",
+        "test_its_charge_after_another_payment_is_a_second_one_not_a_settled_doubt",
+    ),
+    M(
+        "domain/booking.py",
+        "if self.review_reason == unconfirmed and not paid_elsewhere:",
+        "if False:",
+        "test_its_charge_settles_the_flag_it_alone_raised",
+    ),
+    M(
+        "domain/booking.py",
+        "told = attempt.announced_paid_at is not None and not paid_elsewhere",
+        "told = False",
+        "test_its_charge_keeps_a_flag_raised_for_anything_else",
+    ),
+    M(
+        "domain/booking.py",
+        "        if not self._flagged_with(reason):\n",
+        "        if True:\n",
+        "test_a_lost_order_is_flagged_once_and_moved_back_in_the_queue",
+    ),
+    M(
+        "domain/booking.py",
+        "        attempt.checked_at = now\n        reason = ",
+        "        reason = ",
+        "test_a_lost_order_is_flagged_once_and_moved_back_in_the_queue",
+    ),
+    M(
+        "app/confirm_payment.py",
+        "            self._repository.save(booking)\n            return booking\n",
+        "            return booking\n",
+        "test_a_booking_edited_by_hand_leaves_the_sweep_s_queue_at_its_next_read",
+        marks="firestore",
+    ),
+    M(
+        "adapters/firestore.py",
+        'announced_paid_at=_utc_or_none(data.get("announced_paid_at")),',
+        'announced_paid_at=_utc_or_none(data["announced_paid_at"]),',
+        "test_a_booking_stored_before_told_payments_were_kept_still_reads",
+        marks="firestore",
+    ),
+    M(
+        "adapters/lava/notices.py",
+        "NOTICE_READ_LAG = timedelta(hours=1)",
+        "NOTICE_READ_LAG = timedelta(0)",
+        "test_a_paid_notice_its_read_does_not_show_is_flagged_after_lava_s_read_lag",
+    ),
+    M(
+        "main.py",
+        "unconfirmed_after=NOTICE_READ_LAG,",
+        "unconfirmed_after=NOTICE_READ_LAG * 0,",
+        "test_a_paid_notice_its_read_does_not_show_is_flagged_after_lava_s_read_lag",
+    ),
+    M(
+        "http/lava.py",
+        'log.warning("rejected a Lava notice without a webhook key")',
+        'log.error("rejected a Lava notice without a webhook key")',
+        "test_a_wrong_key_has_an_alert_of_its_own_not_the_errors_one",
+    ),
+    M(
+        "http/lava.py",
+        "        return await run_in_threadpool(settle, read)\n",
+        '        try:\n            return await run_in_threadpool(settle, read)\n        except Exception:\n            return PlainTextResponse("OK")\n',
+        "test_a_notice_that_cannot_be_recorded_is_not_acknowledged",
+    ),
+    M(
+        "http/lava.py",
+        "except (ValueError, RecursionError):",
+        "except ValueError:",
+        "test_a_notice_nested_too_deep_to_read_is_refused_not_a_crash",
+    ),
+    # Round 5: the unconfirmed flag decided on the booking as it stands, in the aggregate.
+    M(
+        "domain/booking.py",
+        "if announced is None or not attempt.told_paid_unconfirmed or now - announced < after:",
+        "if announced is None or now - announced < after:",
+        "test_a_charge_recorded_while_the_order_was_being_flagged_is_not_flagged_after_it",
+    ),
+    M(
+        "domain/booking.py",
+        "if announced is None or not attempt.told_paid_unconfirmed or now - announced < after:",
+        "if announced is None or not attempt.told_paid_unconfirmed or now - announced <= after:",
+        "test_unconfirmed_is_flagged_once_after_the_lag_and_the_order_looked_at_each_time",
+    ),
+    M(
+        "domain/booking.py",
+        "        attempt.checked_at = now\n        self.report_case(order_id, ProviderCase.PAYMENT_UNCONFIRMED, now)",
+        "        self.report_case(order_id, ProviderCase.PAYMENT_UNCONFIRMED, now)",
+        "test_unconfirmed_is_flagged_once_after_the_lag_and_the_order_looked_at_each_time",
+    ),
+    M(
+        "domain/booking.py",
+        "return min(self._awaited(), key=_last_seen, default=None)",
+        "return max(self._awaited(), key=_last_seen, default=None)",
+        "test_of_two_awaited_orders_the_one_unseen_longest_is_read_first",
+    ),
+    M(
+        "app/confirm_payment.py",
+        "            announced = b.payment_announced(order_id, now)\n",
+        "            announced = False\n",
+        "test_an_order_told_paid_is_closed_by_its_charge_or_a_human_never_by_the_clock",
+    ),
+    M(
+        "app/confirm_payment.py",
+        "return b.payment_unconfirmed(order_id, now, self._unconfirmed_after) or announced",
+        "return announced",
+        "test_a_paid_notice_the_read_calls_failed_is_flagged_not_recorded_declined",
+    ),
+    M(
+        "app/confirm_payment.py",
+        "            flagged = b.payment_unconfirmed(order_id, now, self._unconfirmed_after)\n",
+        "            flagged = False\n",
+        "test_an_order_told_paid_is_closed_by_its_charge_or_a_human_never_by_the_clock",
+    ),
+    M(
+        "app/confirm_payment.py",
+        "            applied = b.apply_report(order_id, report, now)\n            flagged = b.payment_unconfirmed(order_id, now, self._unconfirmed_after)\n",
+        "            flagged = b.payment_unconfirmed(order_id, now, self._unconfirmed_after)\n            applied = b.apply_report(order_id, report, now)\n",
+        "test_a_charge_read_past_the_lag_is_the_payment_not_a_flag",
+    ),
+    M(
+        "app/confirm_payment.py",
+        "        report = self._provider.report(attempt)\n        if isinstance(report, Charged):\n            return self._record(",
+        "        report = self._provider.report(attempt)\n        if False:\n            return self._record(",
+        "test_a_charge_read_past_the_lag_is_the_payment_not_a_flag",
     ),
 ]
 

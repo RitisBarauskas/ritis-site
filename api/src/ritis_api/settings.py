@@ -9,7 +9,8 @@ from urllib.parse import urlsplit
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from ritis_api.adapters.flitt.client import BASE_URL as FLITT_BASE_URL
+from ritis_api.adapters.lava import BASE_URL as LAVA_BASE_URL
+from ritis_api.domain.booking import BookingFormat
 
 _LOOPBACK = frozenset({"127.0.0.1", "localhost", "::1"})
 # A secret is one token: no spaces or control characters anywhere. A value typed or piped into
@@ -17,6 +18,7 @@ _LOOPBACK = frozenset({"127.0.0.1", "localhost", "::1"})
 # or a header silently; the API refuses to start instead.
 _ONE_TOKEN = re.compile(r"^[!-~]+$")
 _BOT_TOKEN = re.compile(r"^\d+:[A-Za-z0-9_-]+$")
+_UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
 
 class Settings(BaseSettings):
@@ -30,14 +32,20 @@ class Settings(BaseSettings):
         env_prefix="RITIS_", env_file=".env", extra="forbid", hide_input_in_errors=True
     )
 
-    flitt_merchant_id: int
-    flitt_secret_key: SecretStr
-    flitt_base_url: str = FLITT_BASE_URL
-    # Public base URL of this API (Flitt calls back here) and of the site.
+    # The account's API key, from Lava's cabinet.
+    lava_api_key: SecretStr
+    # What Lava presents with its notices (X-Api-Key), set beside the notice address in its
+    # cabinet: long enough not to be guessed.
+    lava_webhook_key: SecretStr = Field(min_length=32)
+    lava_base_url: str = LAVA_BASE_URL
+    # The Lava offer of each format a booking is charged as, as JSON: {"start": "<uuid>", …}.
+    lava_offers: dict[BookingFormat, str]
+    # Public base URL of this API (Lava calls back here) and of the site.
     api_base_url: str
     site_url: str
     catalog_path: Path
-    checkout_lifetime_seconds: int = Field(default=3600, ge=300, le=86400)
+    # An open payment nobody told us about for this long is read by the sweep (app/sweep.py).
+    payment_recheck_seconds: int = Field(default=3600, ge=300, le=86400)
     recheck_interval_seconds: float = Field(default=5.0, ge=1, le=60)
     http_timeout_seconds: float = Field(default=10.0, gt=0, le=30)
     # json on Cloud Run, where Cloud Logging reads the level from each line.
@@ -51,8 +59,12 @@ class Settings(BaseSettings):
     telegram_chat_id: int | None = None
     # What Cloud Scheduler presents to run the sweep (app/sweep.py); without it there is none.
     sweep_token: SecretStr | None = Field(default=None, min_length=32)
+    # What the owner presents to record a bank transfer that arrived (app/record_transfer.py).
+    owner_token: SecretStr | None = Field(default=None, min_length=32)
 
-    @field_validator("flitt_secret_key", "telegram_bot_token", "sweep_token")
+    @field_validator(
+        "lava_api_key", "lava_webhook_key", "telegram_bot_token", "sweep_token", "owner_token"
+    )
     @classmethod
     def _one_token(cls, value: SecretStr | None) -> SecretStr | None:
         if value is not None and not _ONE_TOKEN.fullmatch(value.get_secret_value()):
@@ -82,6 +94,9 @@ class Settings(BaseSettings):
             raise ValueError("in-memory storage on Cloud Run: set RITIS_STORAGE=firestore")
         if self.telegram_bot_token is None or self.sweep_token is None:
             raise ValueError("on Cloud Run the owner is told through Telegram, swept by Scheduler")
+        if self.owner_token is None:
+            # The catalog's bookings paid by transfer are recorded with it (app/record_transfer.py).
+            raise ValueError("on Cloud Run the owner records bank transfers: set RITIS_OWNER_TOKEN")
         if self.log_format != "json":
             # The alerts select errors by their level, and only a JSON line carries one.
             raise ValueError("on Cloud Run logs are JSON: set RITIS_LOG_FORMAT=json")
@@ -101,7 +116,14 @@ class Settings(BaseSettings):
             raise ValueError(f"unknown settings in the environment: {', '.join(unknown)}")
         return self
 
-    @field_validator("flitt_base_url", "api_base_url", "site_url")
+    @field_validator("lava_offers")
+    @classmethod
+    def _offer_ids(cls, value: dict[BookingFormat, str]) -> dict[BookingFormat, str]:
+        if not all(_UUID.fullmatch(offer) for offer in value.values()):
+            raise ValueError("a Lava offer is a lowercase UUID")
+        return value
+
+    @field_validator("lava_base_url", "api_base_url", "site_url")
     @classmethod
     def _https_base_url(cls, value: str) -> str:
         parts = urlsplit(value)

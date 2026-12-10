@@ -7,14 +7,15 @@ from contextlib import AbstractAsyncContextManager
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
 
-from ritis_api.adapters.flitt import FlittNotifications
+from ritis_api.adapters.lava import LavaNotices
 from ritis_api.app.confirm_payment import ConfirmPayment
 from ritis_api.app.open_booking import OpenBooking
+from ritis_api.app.record_transfer import RecordTransfer
 from ritis_api.app.sweep import Sweep
 from ritis_api.http.bookings import bookings_router
 from ritis_api.http.errors import install_error_handlers
-from ritis_api.http.flitt import flitt_router
 from ritis_api.http.internal import internal_router
+from ritis_api.http.lava import lava_router
 from ritis_api.http.limits import BodyLimit
 
 Lifespan = Callable[[FastAPI], AbstractAsyncContextManager[None]]
@@ -26,10 +27,12 @@ def create_app(
     *,
     open_booking: OpenBooking,
     confirm_payment: ConfirmPayment,
-    flitt_notifications: FlittNotifications,
+    lava_notices: LavaNotices,
     sweep: Sweep,
+    record_transfer: RecordTransfer,
     site_url: str,
     sweep_token: str | None = None,
+    owner_token: str | None = None,
     lifespan: Lifespan | None = None,
 ) -> FastAPI:
     # No public OpenAPI docs: the only client is our own site.
@@ -58,7 +61,9 @@ def create_app(
         return {"status": "ok"}
 
     app.include_router(bookings_router(open_booking, confirm_payment))
-    app.include_router(flitt_router(flitt_notifications, confirm_payment, site_url))
-    app.include_router(internal_router(sweep, sweep_token))
+    app.include_router(lava_router(lava_notices, confirm_payment, site_url))
+    app.include_router(
+        internal_router(sweep, record_transfer, sweep_token=sweep_token, owner_token=owner_token)
+    )
     install_error_handlers(app)
     return app

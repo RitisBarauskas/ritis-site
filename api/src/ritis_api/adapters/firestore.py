@@ -125,9 +125,9 @@ class FirestoreBookingRepository:
             # Its booking was deleted after its retention: the key is free, and add takes it.
             return None
 
-    def find_by_order_id(self, order_id: OrderId) -> Booking | None:
+    def find_by_payment_id(self, payment_id: str) -> Booking | None:
         query = self._bookings.where(
-            filter=firestore.FieldFilter("order_ids", "array_contains", order_id)
+            filter=firestore.FieldFilter("payment_ids", "array_contains", payment_id)
         ).limit(1)
         with _translated():
             found = _stream(query)
@@ -143,7 +143,7 @@ class FirestoreBookingRepository:
 
     def with_open_payments_older_than(self, cutoff: datetime, limit: int) -> list[Booking]:
         # A range and an order on one field: its single-field index serves both. A booking with
-        # no open payment holds null there, which a range on timestamps never matches.
+        # no awaited order holds null there, which a range on timestamps never matches.
         query = (
             self._bookings.where(filter=firestore.FieldFilter("payment_open_as_of", "<", cutoff))
             .order_by("payment_open_as_of")
@@ -223,6 +223,7 @@ def _encode(booking: Booking, *, version: int) -> dict[str, Any]:
             "contact": booking.customer.contact,
             "about": booking.customer.about,
             "links": booking.customer.links,
+            "email": booking.customer.email,
         },
         "price": _encode_money(booking.price),
         "created_at": booking.created_at,
@@ -230,8 +231,10 @@ def _encode(booking: Booking, *, version: int) -> dict[str, Any]:
         "language": booking.language.value,
         "status": booking.status.value,
         "attempts": [_encode_attempt(a) for a in booking.attempts],
-        # For find_by_order_id: Firestore indexes each element of an array for array_contains.
-        "order_ids": [a.order_id for a in booking.attempts],
+        # For find_by_payment_id: Firestore indexes each element of an array for array_contains.
+        "payment_ids": [
+            a.provider_payment_id for a in booking.attempts if a.provider_payment_id is not None
+        ],
         "paid_at": booking.paid_at,
         "review_reason": booking.review_reason,
         "unsent_notices": [_encode_notice(n) for n in booking.unsent_notices],
@@ -254,6 +257,8 @@ def _decode(booking_id: BookingId, data: dict[str, Any]) -> Booking:
             contact=customer["contact"],
             about=customer["about"],
             links=customer["links"],
+            # Stored before the email was asked for: none.
+            email=customer.get("email"),
         ),
         price=_decode_money(data["price"]),
         created_at=_utc(data["created_at"]),
@@ -286,8 +291,10 @@ def _encode_attempt(attempt: PaymentAttempt) -> dict[str, Any]:
         "charged": _encode_money_or_none(attempt.charged),
         "refunded": _encode_money_or_none(attempt.refunded),
         "checkout_url": attempt.checkout_url,
+        "expires_at": attempt.expires_at,
         "provider_payment_id": attempt.provider_payment_id,
         "checked_at": attempt.checked_at,
+        "announced_paid_at": attempt.announced_paid_at,
     }
 
 
@@ -301,8 +308,12 @@ def _decode_attempt(data: dict[str, Any]) -> PaymentAttempt:
         charged=_decode_money_or_none(data["charged"]),
         refunded=_decode_money_or_none(data["refunded"]),
         checkout_url=data["checkout_url"],
+        # Absent on the attempts of Flitt's time, which no provider of ours reads.
+        expires_at=_utc_or_none(data.get("expires_at")),
         provider_payment_id=data["provider_payment_id"],
         checked_at=_utc_or_none(data["checked_at"]),
+        # Absent on the attempts stored before it was kept.
+        announced_paid_at=_utc_or_none(data.get("announced_paid_at")),
     )
 
 

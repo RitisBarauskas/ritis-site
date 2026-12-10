@@ -7,12 +7,12 @@ Everything the API needs on Google Cloud, in project `ritis-dev` (`europe-west1`
 - The `ritis-api` Cloud Run service with its own service account: at most 3 instances of 20 requests each, every request cut at 60 s. That bounds how many requests run at once, not what a flood costs: see «If the traffic alert comes».
 - Secrets in Secret Manager.
 - The sweep in Cloud Scheduler, every ten minutes: payments nobody told the API about, then the owner's notices a down messenger left.
-- Email alerts: any error the API logs, a failed sweep, traffic far above normal. The monthly budget also writes to the same address.
+- Email alerts: any error the API logs, a Lava notice with a wrong webhook key, a failed sweep, traffic far above normal. The monthly budget also writes to the same address.
 - Firestore security rules that let no client in: only the API's service account reaches the bookings.
 
 Firebase Hosting forwards `/api/**` to the service (`firebase.json`).
 
-State is kept on the owner's machine (`terraform.tfstate`, git-ignored). It holds one secret value: the sweep token, because Cloud Scheduler has to present it. Anyone who can view the project's Scheduler jobs can read it too. It opens one thing: a run of the sweep, which only does what the schedule does anyway. The Flitt key and the bot token are named by version only: their values never pass through Terraform or this repository.
+State is kept on the owner's machine (`terraform.tfstate`, git-ignored). It holds one secret value: the sweep token, because Cloud Scheduler has to present it. Anyone who can view the project's Scheduler jobs can read it too. It opens one thing: a run of the sweep, which only does what the schedule does anyway. Lava's two keys, the bot token and the owner's token are named by version only: their values never pass through Terraform or this repository.
 
 ## First time
 
@@ -46,9 +46,14 @@ terraform init
    budget_amount     = …        # a month, in the billing account's currency
    telegram_chat_id  = …        # from step 1
    alert_email       = "…"      # where alerts go
-   flitt_merchant_id = 1549901  # Flitt's test merchant, until «Going live»
-   # The version of each secret the service runs with: all three, always (step 4 makes the 1s).
-   secret_versions = { flitt_secret_key = 1, telegram_bot_token = 1, sweep_token = 1 }
+   # The account's products a booking is charged as: their offer ids, from Lava's API
+   # (GET https://gate.lava.top/api/v2/products?feedVisibility=ALL with the API key).
+   lava_offers = {
+     start  = "84f4e31d-fbff-486e-9e57-9c24653ad562"  # «Технический старт»
+     launch = "f595f3dc-2fcc-403f-a1b5-08e2b9d18a70"  # «Подготовка к запуску»
+   }
+   # The version of each secret the service runs with: all of them, always (step 4 makes the 1s).
+   secret_versions = { lava_api_key = 1, lava_webhook_key = 1, telegram_bot_token = 1, sweep_token = 1, owner_token = 1 }
    ```
 
 3. **The registry and the secrets, still empty**, so that an image and values can be put there. Terraform asks for every variable even for a targeted apply. The service is not made yet, so any digest does here:
@@ -65,10 +70,20 @@ terraform init
    ```sh
    : "${TELEGRAM_TOKEN:?read it as in step 1}"
    printf '%s' "$TELEGRAM_TOKEN" | gcloud secrets versions add telegram-bot-token --data-file=-
-   read -rs FLITT_KEY         # the Flitt merchant key ("test" for the test merchant)
-   printf '%s' "$FLITT_KEY" | gcloud secrets versions add flitt-secret-key --data-file=-
+   read -rs LAVA_KEY          # the API key from Lava's cabinet
+   printf '%s' "$LAVA_KEY" | gcloud secrets versions add lava-api-key --data-file=-
+   openssl rand -hex 32 | tr -d '\r\n' | gcloud secrets versions add lava-webhook-key --data-file=-
    openssl rand -hex 32 | tr -d '\r\n' | gcloud secrets versions add sweep-token --data-file=-
-   unset TELEGRAM_TOKEN FLITT_KEY
+   openssl rand -hex 32 | tr -d '\r\n' | gcloud secrets versions add owner-token --data-file=-
+   unset TELEGRAM_TOKEN LAVA_KEY
+   ```
+
+   The owner's token records a bank transfer that arrived for a booking in lari (api/README.md, «Paid by bank transfer»); the command there reads it from Secret Manager each time.
+
+   The webhook key goes into Lava's cabinet too (check 7 of «After the first apply»); read it back there and then only:
+
+   ```sh
+   gcloud secrets versions access latest --secret=lava-webhook-key
    ```
 
 5. **The image, then everything else.** Deploy from `main` as it is on GitHub, never from a working copy: the image, the Terraform files and the site then all come from one reviewed commit. `push-image.sh` builds the image from a clean checkout of `origin/main` and prints its reference by digest:
@@ -121,6 +136,15 @@ Seven checks, run from `infra/`. Each one shows something the configuration alon
 
    The email «ritis-api logged an error» comes within a few minutes.
 
+   Then a Lava notice with a wrong key. Its alert picks the API's own words from the JSON line (`jsonPayload.message`), so this shows Cloud Logging reads them there:
+
+   ```sh
+   curl -sS -o /dev/null -w '%{http_code}\n' -X POST https://ritis.dev/api/payments/lava/notice \
+     -H 'X-Api-Key: alert-check' -d '{}'
+   ```
+
+   It prints `401`, and the email «Lava notice with a wrong webhook key» comes within a few minutes. A second one within the hour sends no mail: that is the alert's limit, under the five hours Lava resends a notice for.
+
 4. **The sweep runs, and a failed run reaches you by email.** A run that works first: Cloud Scheduler must present its token and get 200. The service is public, so the header passes through, but that is checked here, not assumed.
 
    ```sh
@@ -166,10 +190,14 @@ Seven checks, run from `infra/`. Each one shows something the configuration alon
 
    It must print `403`.
 
-7. **A booking end to end, on the test merchant.**
-   - Book on the site and pay with one of Flitt's test cards.
-   - The booking page shows the payment.
-   - The bot's message begins «Тестовая оплата», so a test card's payment never reads as money received.
+7. **Lava's notices, then a booking end to end.** Lava has no test account: this is real money, refunded.
+   - In Lava's cabinet, set the notice address to `https://ritis.dev/api/payments/lava/notice`, authorised by API key, with the webhook key of step 4.
+   - Book the start on the site and pay with a card issued in Russia, in roubles; then once more in euros with a card from elsewhere.
+   - The booking page shows each payment, and the bot tells of each.
+   - Refund both in full in Lava's cabinet: the bot tells of each refund, and the booking page shows them.
+   - Open a euro invoice and leave it 16 minutes: Lava's page must take no payment by then (api/README.md, step 3, rests on it). If it does, `LINK_LIFETIME` in `api/src/ritis_api/adapters/lava/provider.py` is too short: an invoice taken as expired could still be paid, and only its notice would record it.
+   - Withdraw the balance to the Visa card once: the first payout is what proves the account.
+   - Book on the Georgian pages: the bot tells of a transfer awaited, and the booking page names the moment it must arrive by. Record it as arrived with the owner's command (api/README.md), and the booking page shows it paid. A test booking needs no real transfer: record it, then record it sent back (`"returned_minor"` equal to the price), and it shows refunded.
 
 ## If the traffic alert comes
 
@@ -188,7 +216,7 @@ Then, if it is a flood, the levers, gentlest first:
    gcloud run services update ritis-api --region=europe-west1 --max-instances=1
    ```
 
-2. **The API closed to everyone.** Flitt repeats its notifications for a day, and the sweep reads the rest afterwards, so no payment is lost.
+2. **The API closed to everyone.** Lava sends a refused notice again, up to 20 attempts in all over about five hours, and the sweep reads the open payments afterwards: a payment made while its link lived is not lost (api/README.md, step 7). Refunds and chargebacks come only as notices: if the API stays closed longer than that, look them up in Lava's cabinet for that time.
 
    ```sh
    gcloud run services remove-iam-policy-binding ritis-api --region=europe-west1 \
@@ -197,13 +225,55 @@ Then, if it is a flood, the levers, gentlest first:
 
 Both are undone by the next `terraform apply`, which puts back what `main.tf` says.
 
+## If the wrong-key alert comes
+
+A notice came to Lava's address with a wrong webhook key. It may be Lava's own, after a rotation half done (below), or anyone's: the address and the header are in this public repository. The email says nothing of which, and at most one comes an hour. Lava's are the ones that matter: refunds and chargebacks come only as notices, and Lava gives up on one after about five hours.
+
+1. Where the refused notices came from, and when:
+
+   ```sh
+   gcloud logging read 'resource.type="cloud_run_revision" AND log_id("run.googleapis.com/requests") AND httpRequest.requestUrl:"/api/payments/lava/notice" AND httpRequest.status=401' \
+     --freshness=6h --limit=20 --format='value(timestamp,httpRequest.remoteIp,httpRequest.userAgent)'
+   ```
+
+2. Whether the key in Lava's cabinet is the one the serving revision reads. That is not always the latest version, nor the one `terraform.tfvars` names when an apply is still to run or failed, nor the one the service's own description shows when a new revision failed to start. The serving revision names it, as `key` under `RITIS_LAVA_WEBHOOK_KEY`. Compare fingerprints, so neither value is shown; the last command takes the cabinet's key without echoing it:
+
+   ```sh
+   SERVING=$(gcloud run services describe ritis-api --region=europe-west1 --format='value(status.latestReadyRevisionName)')
+   gcloud run revisions describe "$SERVING" --region=europe-west1 --format=yaml | grep -A4 'name: RITIS_LAVA_WEBHOOK_KEY'
+   gcloud secrets versions access <that key> --secret=lava-webhook-key | sha256sum
+   read -rs VALUE && printf '%s' "$VALUE" | sha256sum; unset VALUE
+   ```
+
+3. If they differ, the cabinet gets the service's key, as in step 3 of «Rotating a secret». Then look up in Lava's cabinet the refunds and chargebacks since the first refused notice, and handle each as its notice would have been (api/README.md, step 6).
+
 ## A new version of the API
 
 Merge to `main`, then steps 5 and 6 of «First time»: the image, the Terraform files and the site go out from the same commit.
 
+## From Flitt to Lava, once
+
+The service deployed before Lava runs the Flitt version, and its `terraform.tfvars` names Flitt. Lava's two secrets and the owner's token have no version yet, so the steps above fail. Once, in this order:
+
+1. In `terraform.tfvars`, remove `flitt_merchant_id`, add `lava_offers` (step 2 of «First time»), and set `secret_versions` to `{ lava_api_key = 1, lava_webhook_key = 1, telegram_bot_token = <as now>, sweep_token = <as now>, owner_token = 1 }`.
+2. The new secrets, still empty. Only these three: a target of the whole `google_secret_manager_secret.this` would also delete `flitt-secret-key`, which the running revision still needs to start an instance.
+
+   ```sh
+   terraform apply \
+     -target='google_secret_manager_secret.this["lava_api_key"]' \
+     -target='google_secret_manager_secret.this["lava_webhook_key"]' \
+     -target='google_secret_manager_secret.this["owner_token"]' \
+     -var "api_image=$(terraform output -raw api_image)"
+   ```
+3. Their values: the Lava lines and the owner's token line of step 4.
+4. Steps 5 and 6: the new image, everything else, the site. The apply deletes the secret `flitt-secret-key` before it updates the service: from then on the Flitt revision cannot start a new instance.
+5. Check 7 of «After the first apply»: Lava's notice address and key, and the real payments. Then the second half of check 3, the notice with a wrong key: the only proof that its alert matches the API's line.
+
+There is no way back past step 4. An earlier image cannot start: it requires the Flitt settings and the secret this one no longer has. If the apply fails after deleting the secret, the Flitt revision serves only from the instances already running, and not for long: fix the cause and apply again at once.
+
 ## Rolling back
 
-Apply with an earlier image: `terraform apply -var "api_image=…@sha256:…"`. The registry keeps the last ten pushes:
+Apply with an earlier image: `terraform apply -var "api_image=…@sha256:…"`. Not past the move to Lava (above). The registry keeps the last ten pushes:
 
 ```sh
 gcloud artifacts docker images list europe-west1-docker.pkg.dev/ritis-dev/api/ritis-api \
@@ -227,25 +297,15 @@ A backup is restored into a new database, and the service then has to be pointed
    unset VALUE
    ```
 
-   gcloud prints the new version: `Created version [2]`. For the sweep token, the `openssl` line of step 4 does it.
-3. Raise that one number in `secret_versions` in `terraform.tfvars`, keeping the other two as they are: for example `secret_versions = { flitt_secret_key = 1, telegram_bot_token = 2, sweep_token = 1 }`. Then run `terraform apply -var "api_image=$(terraform output -raw api_image)"`. A new revision of the service starts with the new value, and for the sweep token Cloud Scheduler gets it in the same apply.
+   gcloud prints the new version: `Created version [2]`. For the webhook key, the sweep token and the owner's token, the `openssl` line of step 4 does it.
+3. Raise that one number in `secret_versions` in `terraform.tfvars`, keeping the others as they are: for example `secret_versions = { lava_api_key = 1, lava_webhook_key = 1, telegram_bot_token = 2, sweep_token = 1, owner_token = 1 }`. A new webhook key goes into Lava's cabinet at the same time: until the apply below, Lava's notices are refused, each logged as a warning, the alert «Lava notice with a wrong webhook key» mails at most once an hour, and the sweep reads the payments instead. Then run `terraform apply -var "api_image=$(terraform output -raw api_image)"`. A new revision of the service starts with the new value, and for the sweep token Cloud Scheduler gets it in the same apply. For the webhook key, the rotation is done when Lava's next notice after the apply leaves no new «rejected a Lava notice: wrong webhook key» line in the log. Refunds and chargebacks come only as notices, and Lava stops sending one after about five hours: if the key was wrong for longer, look them up in Lava's cabinet for that time.
 4. Disable the old version: `gcloud secrets versions disable 1 --secret=telegram-bot-token`.
 
-## Going live
+## Bookings from Flitt's test merchant
 
-The site takes real money once it runs on the live merchant:
+The site ran on Flitt's test merchant until Flitt declined to serve it (07.12.2026). Bookings made then keep `flitt-test` as their provider:
+- the API settles an order only with the provider that holds it, so Lava never reads theirs;
+- one left unpaid is deleted by the retention like any other; until then its page still offers Flitt's link, which takes no payment;
+- a paid one stays in Firestore, told apart by that name: delete it in the Firestore console if it is not wanted.
 
-1. Take the live merchant's id and key from Flitt's merchant portal.
-2. Add the key as a new version of `flitt-secret-key`, as in «Rotating a secret», step 2.
-3. In `terraform.tfvars`, set `flitt_merchant_id` to the live id and raise `flitt_secret_key` in `secret_versions` to the new version. Then run `terraform apply -var "api_image=$(terraform output -raw api_image)"`.
-4. Book the cheapest format, pay with a real card, and refund it in the portal. Three things must happen:
-   - the payment arrives as a notice without «Тестовая оплата»;
-   - the refund arrives as a notice;
-   - the booking page shows both.
-
-Bookings made before the switch keep the name of the test merchant as their provider (`flitt-test`):
-- their notices keep «Тестовая оплата», whenever they go out;
-- the live key never reads their orders;
-- a test checkout still open after the switch is left as it is, and the retention deletes it like any unpaid one.
-
-Test bookings that were paid stay in Firestore, told apart by that name. Delete them in the Firestore console if they are not wanted.
+Their notices went out with the old version, marked as test payments. One a down messenger still held at the move would go out unmarked, as a real payment's.

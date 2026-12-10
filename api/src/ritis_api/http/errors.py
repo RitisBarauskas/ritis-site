@@ -6,7 +6,13 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
-from ritis_api.app.open_booking import IdempotencyKeyReusedError
+from ritis_api.app.catalog import CurrencyNotSoldError
+from ritis_api.app.open_booking import (
+    EmailNotTakenError,
+    EmailRequiredError,
+    IdempotencyKeyReusedError,
+)
+from ritis_api.app.record_transfer import NotThePriceError
 from ritis_api.domain.errors import BookingError
 from ritis_api.ports.payments import PaymentProviderError
 from ritis_api.ports.storage import (
@@ -38,6 +44,22 @@ def install_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(IdempotencyKeyReusedError)
     async def key_reused(_: Request, __: Exception) -> JSONResponse:
         return answer("idempotency_key_reused", 422)
+
+    @app.exception_handler(EmailRequiredError)
+    async def email_required(_: Request, __: Exception) -> JSONResponse:
+        return answer("email_required", 422)
+
+    @app.exception_handler(CurrencyNotSoldError)
+    async def currency_not_sold(_: Request, __: Exception) -> JSONResponse:
+        return answer("currency_not_sold", 422)
+
+    @app.exception_handler(EmailNotTakenError)
+    async def email_not_taken(_: Request, __: Exception) -> JSONResponse:
+        return answer("email_not_taken", 422)
+
+    @app.exception_handler(NotThePriceError)
+    async def not_the_price(_: Request, __: Exception) -> JSONResponse:
+        return answer("not_the_price", 422)
 
     @app.exception_handler(BookingError)
     async def conflict(_: Request, exc: Exception) -> JSONResponse:

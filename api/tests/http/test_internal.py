@@ -7,10 +7,12 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from ritis_api.adapters.memory import InMemoryBookingRepository
+from ritis_api.app.deliver_notices import DeliverNotices
+from ritis_api.app.record_transfer import RecordTransfer
 from ritis_api.app.sweep import Sweep
-from ritis_api.http.internal import SWEEP_PATH, internal_router
-from tests.fakes import FakeProvider, RecordingNotifier
-from tests.http.conftest import SWEEP_TOKEN, create, last_order, signed_notification
+from ritis_api.http.internal import SWEEP_PATH, TRANSFER_PATH, internal_router
+from tests.fakes import Clock, FakeProvider, RecordingNotifier, payment_id
+from tests.http.conftest import AUTH, SWEEP_TOKEN, create, last_order, payment_event
 
 
 @pytest.mark.parametrize(
@@ -32,7 +34,11 @@ def test_the_sweep_delivers_a_notice_the_messenger_refused_before(
     booking = create(client)
     provider.approve(last_order(provider))
     notifier.broken = True
-    client.post("/api/payments/flitt/notification", json=signed_notification(last_order(provider)))
+    client.post(
+        "/api/payments/lava/notice",
+        json=payment_event(payment_id(last_order(provider))),
+        headers=AUTH,
+    )
     assert notifier.paid == []
     notifier.broken = False
 
@@ -52,7 +58,11 @@ def test_a_sweep_that_could_not_deliver_fails_for_the_scheduler(
     create(client)
     provider.approve(last_order(provider))
     notifier.broken = True
-    client.post("/api/payments/flitt/notification", json=signed_notification(last_order(provider)))
+    client.post(
+        "/api/payments/lava/notice",
+        json=payment_event(payment_id(last_order(provider))),
+        headers=AUTH,
+    )
 
     answer = client.post(SWEEP_PATH, headers={"Authorization": f"Bearer {SWEEP_TOKEN}"})
 
@@ -61,11 +71,19 @@ def test_a_sweep_that_could_not_deliver_fails_for_the_scheduler(
     assert [r.levelname for r in caplog.records if r.name == "ritis_api.http.internal"] == ["ERROR"]
 
 
-def test_without_a_sweep_token_the_route_does_not_exist(sweep: Sweep) -> None:
-    router = internal_router(sweep, None)
+def test_without_their_tokens_the_routes_do_not_exist(
+    sweep: Sweep, repository: InMemoryBookingRepository, clock: Clock
+) -> None:
+    notices = DeliverNotices(repository=repository, notifier=RecordingNotifier())
+    transfers = RecordTransfer(repository=repository, notices=notices, clock=clock)
     app = FastAPI()
-    app.include_router(router)
+    app.include_router(internal_router(sweep, transfers, sweep_token=None, owner_token=None))
+    client = TestClient(app)
+    none = {"Authorization": "Bearer None"}
 
-    answer = TestClient(app).post(SWEEP_PATH, headers={"Authorization": "Bearer None"})
+    answers = (
+        client.post(SWEEP_PATH, headers=none),
+        client.post(TRANSFER_PATH.format(booking_id="0" * 32), headers=none, json={}),
+    )
 
-    assert answer.status_code == 404
+    assert [a.status_code for a in answers] == [404, 404]

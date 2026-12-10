@@ -17,13 +17,16 @@ from tests.fakes import NOW
 EMULATOR = "FIRESTORE_EMULATOR_HOST"
 
 
+PAYMENT_ID = "6f1c4d8e-2b7a-4c39-9e5d-0a8b7c6d5e4f"
+
+
 def booking(booking_id: str = "a" * 32, key: str = "key-0000000000000001") -> Booking:
     """A new booking with one payment attempt under way, as a store holds it."""
     new = Booking.new(
         booking_id=BookingId(booking_id),
         idempotency_key=key,
         booking_format=BookingFormat.START,
-        customer=Customer(name="A", contact="a@b.c", about="", links=""),
+        customer=Customer(name="A", contact="@a", about="", links="", email="a@b.c"),
         price=Money(20000, Currency.EUR),
         offer_revision=date(2026, 11, 27),
         language=Language.KA,

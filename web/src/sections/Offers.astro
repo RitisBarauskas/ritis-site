@@ -33,7 +33,7 @@ const ORDER: PaidFormat[] = ['start', 'foundation', 'launch', 'subscription'];
       })}
     </div>
     <p class="note">{t.note(prices)}</p>
-    <div class="paychips" aria-label={t.paymentLabel}><span>Visa</span><span>Mastercard</span><em>{t.paymentNote}</em></div>
+    <div class="paychips" aria-label={t.paymentLabel}>{t.paymentMethods.map((method) => <span>{method}</span>)}<em>{t.paymentNote}</em></div>
   </div>
 </section>
 

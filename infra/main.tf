@@ -14,9 +14,12 @@ locals {
   ]
   # Values are added by the owner with gcloud (infra/README.md), never through Terraform.
   secrets = {
-    flitt_secret_key   = "flitt-secret-key"
+    lava_api_key       = "lava-api-key"
+    lava_webhook_key   = "lava-webhook-key"
     telegram_bot_token = "telegram-bot-token"
     sweep_token        = "sweep-token"
+    # The owner's alone, to record a bank transfer that arrived (api/README.md).
+    owner_token = "owner-token"
   }
 }
 
@@ -205,8 +208,8 @@ resource "google_cloud_run_v2_service" "api" {
         value = var.site_url
       }
       env {
-        name  = "RITIS_FLITT_MERCHANT_ID"
-        value = tostring(var.flitt_merchant_id)
+        name  = "RITIS_LAVA_OFFERS"
+        value = jsonencode(var.lava_offers)
       }
       env {
         name  = "RITIS_TELEGRAM_CHAT_ID"
@@ -320,6 +323,39 @@ resource "google_monitoring_alert_policy" "api_errors" {
   alert_strategy {
     notification_rate_limit {
       period = "300s"
+    }
+    auto_close = "1800s"
+  }
+
+  notification_channels = [google_monitoring_notification_channel.owner.id]
+}
+
+# A Lava notice refused for a wrong webhook key: most likely Lava's own after a rotation half
+# done, and refunds and chargebacks come only as notices, which Lava stops sending after about
+# five hours. A policy of its own, apart from api_errors: anyone can send a wrong key, and must
+# not drown the errors that one watches. The words are the API's (api/.../http/lava.py,
+# WRONG_KEY); a test there checks they are the same here.
+resource "google_monitoring_alert_policy" "lava_wrong_key" {
+  display_name = "Lava notice with a wrong webhook key"
+  combiner     = "OR"
+  severity     = "WARNING"
+
+  conditions {
+    display_name = "wrong key on a Lava notice"
+    condition_matched_log {
+      filter = join(" AND ", [
+        "resource.type=\"cloud_run_revision\"",
+        "resource.labels.service_name=\"${google_cloud_run_v2_service.api.name}\"",
+        "jsonPayload.message=\"rejected a Lava notice: wrong webhook key\"",
+      ])
+    }
+  }
+
+  alert_strategy {
+    notification_rate_limit {
+      # Under the five hours Lava resends a notice for: a stranger's wrong key an hour
+      # before must not keep the email about Lava's own back until Lava gave up.
+      period = "3600s"
     }
     auto_close = "1800s"
   }

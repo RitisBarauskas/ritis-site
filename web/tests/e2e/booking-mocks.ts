@@ -11,10 +11,24 @@ export function booking(status: string, checkoutUrl: string | null = null, canRe
     format: 'start',
     amount_minor: 20000,
     currency: 'EUR',
+    payment: 'card',
+    transfer_by: null as string | null,
     checkout_url: checkoutUrl,
     can_retry_payment: canRetry,
   };
 }
+
+/** When the mocked transfer must arrive by: far ahead, unless a test moves the clock past it. */
+export const TRANSFER_BY = '2099-01-15T09:30:00Z';
+
+/** A booking in lari: paid by bank transfer, so it never has a checkout. */
+export const byTransfer = (status: string, transferBy = TRANSFER_BY) => ({
+  ...booking(status),
+  amount_minor: 60000,
+  currency: 'GEL',
+  payment: 'transfer',
+  transfer_by: transferBy,
+});
 
 /** Stands in for the provider's checkout page, so a redirect to it can be observed. */
 export async function fakeCheckout(page: Page): Promise<void> {
@@ -59,6 +73,9 @@ export const inFlight =
   (route: Route): Promise<void> =>
     route.fulfill({ json: booking('awaiting_payment', mark ? `${CHECKOUT}#${mark}` : CHECKOUT) });
 
+/** The dialog's button that pays in `currency`: on Russian pages, euros by a card of a bank outside Russia. */
+export const payIn = (page: Page, currency = 'EUR') => page.locator(`#book [data-pay-in][value="${currency}"]`);
+
 export async function openDialog(page: Page, format = 'start'): Promise<void> {
   await page.goto('/');
   await page.locator(`main [data-book="${format}"]`).first().click();
@@ -70,7 +87,9 @@ export async function agree(page: Page): Promise<void> {
   await page.locator('#start-now').check();
 }
 
-export async function fillForm(page: Page, contact = 'test@example.com'): Promise<void> {
+/** The email is for the card provider: a free teardown and a transfer go without (null). */
+export async function fillForm(page: Page, contact = 'test@example.com', email: string | null = 'buyer@example.com'): Promise<void> {
   await page.getByLabel('Как вас зовут').fill('Тест');
   await page.getByLabel('Почта или Telegram').fill(contact);
+  if (email !== null) await page.getByLabel('Почта для платёжного сервиса').fill(email);
 }

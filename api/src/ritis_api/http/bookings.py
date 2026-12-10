@@ -21,13 +21,18 @@ def bookings_router(open_booking: OpenBooking, confirm_payment: ConfirmPayment) 
     @router.post("", status_code=201)
     def create(body: BookingCreate, idempotency_key: IdempotencyKey) -> BookingView:
         customer = Customer(
-            name=body.name, contact=body.contact, about=body.about, links=body.links
+            name=body.name,
+            contact=body.contact,
+            about=body.about,
+            links=body.links,
+            email=body.email,
         )
         command = StartBooking(
             idempotency_key=idempotency_key,
             booking_format=body.format,
             customer=customer,
             language=body.language,
+            currency=body.currency,
         )
         return BookingView.of(open_booking.start(command))
 

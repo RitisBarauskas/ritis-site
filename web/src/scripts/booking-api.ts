@@ -5,12 +5,18 @@ const STATUSES = ['awaiting_payment', 'paid', 'declined', 'expired', 'refunded',
 
 export type BookingStatus = (typeof STATUSES)[number];
 
+/** By card at the provider's checkout, or by bank transfer to the owner's account. */
+const PAYMENTS = ['card', 'transfer'] as const;
+
 export interface BookingView {
   id: string;
   status: BookingStatus;
   format: string;
   amount_minor: number;
   currency: string;
+  payment: (typeof PAYMENTS)[number];
+  /** When a transfer must arrive by (ISO 8601); null for a card. */
+  transfer_by: string | null;
   checkout_url: string | null;
   can_retry_payment: boolean;
 }
@@ -21,6 +27,10 @@ export interface BookingRequest {
   contact: string;
   about: string;
   links: string;
+  /** Where the card payment's receipt goes; none for a booking paid by transfer. */
+  email: string | null;
+  /** The currency picked at payment; the language's own when there is no choice. */
+  currency: string;
   consent: boolean;
   start_immediately: boolean;
   /** The page's language: the offer the customer read, the checkout and the way back follow it. */
@@ -61,6 +71,13 @@ export class BookingApiError extends Error {
 }
 
 export class BookingApi {
+  /**
+   * How far the API's clock is ahead of the device's, in ms, from the last answer's Date header
+   * (to the second): 0 until an answer carries one. A device clock set wrong must not decide
+   * whether a deadline the API set has passed.
+   */
+  clockOffsetMs = 0;
+
   constructor(private readonly base = '/api/bookings') {}
 
   /** `cancel` aborts the request; the booking may still be created, and a repeat finds it. */
@@ -103,6 +120,8 @@ export class BookingApi {
       } catch {
         throw lost();
       }
+      const serverTime = Date.parse(response.headers.get('Date') ?? '');
+      if (Number.isFinite(serverTime)) this.clockOffsetMs = serverTime - Date.now();
       const body: unknown = await response.json().catch((error: unknown) => {
         // Not JSON is an answer to judge below; a body cut off on the way is a lost connection.
         if (error instanceof SyntaxError) return null;
@@ -132,6 +151,10 @@ function isBookingView(body: unknown): body is BookingView {
   return (
     typeof view?.id === 'string' &&
     (STATUSES as readonly unknown[]).includes(view.status) &&
+    (PAYMENTS as readonly unknown[]).includes(view.payment) &&
+    typeof view.amount_minor === 'number' &&
+    typeof view.currency === 'string' &&
+    (view.transfer_by === null || typeof view.transfer_by === 'string') &&
     (view.checkout_url === null || typeof view.checkout_url === 'string') &&
     typeof view.can_retry_payment === 'boolean'
   );

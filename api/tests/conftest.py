@@ -21,7 +21,10 @@ PRICE = Money(20000, Currency.EUR)
 OFFER_REVISION = date(2026, 11, 27)
 CATALOG = Catalog(
     {
-        fmt: Offer(PRICE, {lang: f"ritis.dev — {fmt.value} [{lang}]" for lang in Language})
+        fmt: Offer(
+            dict.fromkeys(Language, PRICE),
+            {lang: f"ritis.dev — {fmt.value} [{lang}]" for lang in Language},
+        )
         for fmt in BookingFormat
     },
     OFFER_REVISION,

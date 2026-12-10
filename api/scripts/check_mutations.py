@@ -352,9 +352,15 @@ MUTATIONS = [
     # Each format is booked at its own price and reads as itself at the provider.
     M(
         "app/open_booking.py",
-        "price=self._catalog.offer(command.booking_format).price,",
-        "price=next(iter(self._catalog.offers.values())).price,",
+        "price=self._catalog.offer(command.booking_format).price(command.language),",
+        "price=next(iter(self._catalog.offers.values())).price(command.language),",
         "test_charges_and_names_the_format_that_was_booked",
+    ),
+    M(
+        "app/open_booking.py",
+        "price=self._catalog.offer(command.booking_format).price(command.language),",
+        "price=self._catalog.offer(command.booking_format).price(Language.RU),",
+        "test_a_booking_is_charged_in_the_currency_of_its_language",
     ),
     M(
         "app/open_booking.py",
@@ -385,6 +391,32 @@ MUTATIONS = [
         "and self.formats[entry.starts_with].price_minor is None",
         "and False",
         "test_rejects_a_broken_catalog and starts_with_a_package",
+    ),
+    # Each language sells in its currency, and every price is given in each one sold in.
+    M(
+        "app/catalog.py",
+        "lang: Money(minor[currency], currency) for lang, currency in parsed.currency.items()",
+        "lang: Money(minor[currency], currency)"
+        " for lang in parsed.currency for currency in [parsed.currency[Language.RU]]",
+        "test_a_booking_is_priced_in_the_currency_of_its_language",
+    ),
+    M(
+        "app/catalog.py",
+        "missing = set(Language) - set(self.currency)",
+        "missing: set[Language] = set()",
+        "test_rejects_a_broken_catalog and no_currency_for_a_language",
+    ),
+    M(
+        "app/catalog.py",
+        "if prices is not None and set(prices) != sold_in:",
+        "if False:",
+        "test_rejects_a_broken_catalog and price_missing_a_currency",
+    ),
+    M(
+        "app/catalog.py",
+        "set(prices) != sold_in",
+        "not set(prices) >= sold_in",
+        "test_rejects_a_broken_catalog and price_in_a_currency_not_sold_in",
     ),
     # HTTP edges.
     M(

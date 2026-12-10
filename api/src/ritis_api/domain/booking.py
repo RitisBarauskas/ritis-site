@@ -41,8 +41,9 @@ class BookingFormat(StrEnum):
 
 
 class Language(StrEnum):
-    """The language the customer booked in: the offer they read, the checkout and the order
-    description follow it. A consumer may rely on the offer in this language (offer, 1.4).
+    """The language the customer booked in: the offer they read, the currency of the price, the
+    checkout and the order description follow it. A consumer may rely on the offer in this
+    language (offer, 1.4).
 
     The values are stored with bookings: renaming one is a data migration.
     """

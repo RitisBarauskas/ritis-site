@@ -35,12 +35,15 @@ def test_charges_and_names_the_format_that_was_booked(
     def named(text: str) -> dict[Language, str]:
         return {lang: f"{text} [{lang}]" for lang in Language}
 
+    def priced(amount_minor: int) -> dict[Language, Money]:
+        return dict.fromkeys(Language, Money(amount_minor, Currency.EUR))
+
     catalog = Catalog(
         {
-            BookingFormat.START: Offer(Money(20000, Currency.EUR), named("старт")),
-            BookingFormat.LAUNCH: Offer(Money(50000, Currency.EUR), named("запуск")),
-            BookingFormat.FOUNDATION: Offer(Money(20000, Currency.EUR), named("фундамент")),
-            BookingFormat.SUBSCRIPTION: Offer(Money(20000, Currency.EUR), named("подписка")),
+            BookingFormat.START: Offer(priced(20000), named("старт")),
+            BookingFormat.LAUNCH: Offer(priced(50000), named("запуск")),
+            BookingFormat.FOUNDATION: Offer(priced(20000), named("фундамент")),
+            BookingFormat.SUBSCRIPTION: Offer(priced(20000), named("подписка")),
         },
         date(2026, 11, 27),
     )
@@ -53,6 +56,27 @@ def test_charges_and_names_the_format_that_was_booked(
     assert booking.price == Money(50000, Currency.EUR)
 
 
+def test_a_booking_is_charged_in_the_currency_of_its_language(
+    repository: InMemoryBookingRepository,
+    provider: FakeProvider,
+    clock: Clock,
+    confirm_payment: ConfirmPayment,
+) -> None:
+    lari, euros = Money(60000, Currency.GEL), Money(20000, Currency.EUR)
+    prices = {Language.RU: euros, Language.KA: lari, Language.EN: euros}
+    catalog = Catalog(
+        {fmt: Offer(prices, dict.fromkeys(Language, "ritis.dev")) for fmt in BookingFormat},
+        date(2026, 11, 27),
+    )
+    open_booking = make_open_booking(repository, provider, clock, confirm_payment, catalog=catalog)
+
+    booking = open_booking.start(start_command(language=Language.KA))
+
+    (request,) = provider.checkout_requests
+    assert request.amount == lari
+    assert repository.get(booking.id).price == lari
+
+
 def test_records_which_revision_of_the_offer_the_customer_accepted(
     repository: InMemoryBookingRepository,
     provider: FakeProvider,
@@ -60,7 +84,10 @@ def test_records_which_revision_of_the_offer_the_customer_accepted(
     confirm_payment: ConfirmPayment,
 ) -> None:
     catalog = Catalog(
-        {fmt: Offer(PRICE, dict.fromkeys(Language, "ritis.dev")) for fmt in BookingFormat},
+        {
+            fmt: Offer(dict.fromkeys(Language, PRICE), dict.fromkeys(Language, "ritis.dev"))
+            for fmt in BookingFormat
+        },
         date(2027, 2, 1),
     )
     open_booking = make_open_booking(repository, provider, clock, confirm_payment, catalog=catalog)

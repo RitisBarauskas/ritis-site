@@ -82,7 +82,7 @@ class OpenBooking:
             idempotency_key=command.idempotency_key,
             booking_format=command.booking_format,
             customer=command.customer,
-            price=self._catalog.offer(command.booking_format).price,
+            price=self._catalog.offer(command.booking_format).price(command.language),
             offer_revision=self._catalog.offer_revision,
             language=command.language,
             now=self._clock(),

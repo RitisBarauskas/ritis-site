@@ -7,14 +7,15 @@ on a status reply passes our check.
 from __future__ import annotations
 
 import uuid
+from pathlib import Path
 
 import httpx
 import pytest
 
 from ritis_api.adapters.flitt import FlittPaymentProvider
-from ritis_api.domain.booking import Language
+from ritis_api.app.catalog import load_catalog
+from ritis_api.domain.booking import BookingFormat, Language
 from ritis_api.domain.identifiers import OrderId
-from ritis_api.domain.money import Currency, Money
 from ritis_api.domain.payment import NotCharged, Outcome
 from ritis_api.ports.payments import CheckoutRequest, OrderNotFoundError
 
@@ -23,6 +24,7 @@ pytestmark = pytest.mark.live
 # Published at https://docs.flitt.com/api/testing/
 TEST_MERCHANT_ID = 1549901
 TEST_SECRET = "test"
+SHARED_CATALOG = Path(__file__).resolve().parents[3] / "shared" / "catalog.json"
 
 
 @pytest.fixture
@@ -41,7 +43,8 @@ def test_open_checkout_then_read_its_signed_status(
     checkout = provider.open_checkout(
         CheckoutRequest(
             order_id=order_id,
-            amount=Money(60000, Currency.GEL),
+            # What a booking in this language is charged: each currency the site sells in.
+            amount=load_catalog(SHARED_CATALOG).offer(BookingFormat.START).price(language),
             description="ritis.dev live test",
             return_url="https://ritis.dev/api/payments/flitt/return?booking=live",
             notification_url="https://ritis.dev/api/payments/flitt/notification",

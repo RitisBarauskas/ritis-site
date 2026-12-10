@@ -118,7 +118,8 @@ const MUTATIONS = [
   M(BASE, 'hreflang={l} href={alternate(l)}', 'hreflang={l} href={alternate(DEFAULT_LOCALE)}', 'каждая страница называет поисковикам себя'),
   M(CLIENT_TEXT, 'return isLocale(lang) ? lang : DEFAULT_LOCALE;', 'return DEFAULT_LOCALE;', 'бронь на английском окно говорит'),
   M(DIALOG, "booking.checkout_url ?? `${localized(locale, '/booking/')}?id=", 'booking.checkout_url ?? `/booking/?id=', 'бронь на английском без открытой оплаты'),
-  M('src/site.config.ts', "en: { amount: (n) => `₾${n}`,", 'en: { amount: (n) => `${n} ₾`,', '[en] цены из каталога'),
+  M('src/site.config.ts', 'en: { amount: (n, sign) => `${sign}${n}`,', 'en: { amount: (n, sign) => `${n} ${sign}`,', '[en] цены из каталога'),
+  M('src/site.config.ts', 'const currency = catalog.currency[locale];', 'const currency = catalog.currency.ru;', '[ka] цены из каталога'),
   M('src/i18n/ka.ts', String.raw`'კურს\u00ADდამთავრებულმა`, "'კურსდამთავრებულმა", '[ka] на ширине 390 текст не вылезает'),
   M('src/legal/index.ts', 'en: { Offer: EnOffer, Refund: EnRefund, Privacy: EnPrivacy, Details: EnDetails },', 'en: ru,', 'страницы [en] /en/offer/: объявляет свой язык'),
   // Hosting: the pages' «no-cache» stays off the API, whose own header is «no-store».

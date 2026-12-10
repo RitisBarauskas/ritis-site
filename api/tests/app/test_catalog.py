@@ -62,7 +62,7 @@ def test_reads_the_catalog_the_site_is_built_from() -> None:
         lang: {fmt: catalog.offer(fmt).price(lang) for fmt in BookingFormat} for lang in Language
     }
     assert prices == {Language.RU: euros, Language.KA: lari, Language.EN: euros}
-    assert catalog.offer_revision == date(2026, 12, 9)
+    assert catalog.offer_revision == date(2026, 12, 10)
     # Russian pages also take roubles: 20 000 for the start, 50 000 for the launch.
     roubles = {fmt: catalog.offer(fmt).price(Language.RU, Currency.RUB) for fmt in BookingFormat}
     assert roubles[BookingFormat.START] == Money(2_000_000, Currency.RUB)

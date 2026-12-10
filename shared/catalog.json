@@ -2,7 +2,7 @@
   "currency": { "ru": "EUR", "ka": "GEL", "en": "EUR" },
   "also_sold_in": { "ru": ["RUB"] },
   "paid_by_transfer": ["GEL"],
-  "offer_revision": "2026-12-09",
+  "offer_revision": "2026-12-10",
   "formats": {
     "start": {
       "price_minor": { "EUR": 20000, "GEL": 60000, "RUB": 2000000 }

@@ -97,6 +97,15 @@ terraform init
 
    A first apply that fails on the service's start can be IAM still spreading the access just granted to its secrets. Run the same apply again.
 
+   After every apply that is meant to stay, here and below, check that all of it took:
+
+   ```sh
+   terraform plan -detailed-exitcode -var "api_image=$(terraform output -raw api_image)" > /dev/null; echo "plan: $?"
+   gcloud monitoring policies list --format='table(displayName,enabled,validity.message)'
+   ```
+
+   The plan must print `plan: 0`; `2` means part of the apply did not take: apply again, and check again. Every alert must read `True`, with no message. On 11.12.2026 Cloud Monitoring answered an update of the sweep alert as done and kept the alert as it was, turned off, with the message «Recompilation of log match condition failed during update». Only the second plan showed it (`enabled: false -> true`); the same apply, run again, took.
+
 6. **The site**, so that Hosting forwards `/api/**`. From the repository root, still on that clean `main`: `npx firebase-tools deploy --only hosting --project ritis-dev`. Its predeploy checks, tests and builds the site.
 
 ## After the first apply
@@ -156,7 +165,7 @@ Seven checks, run from `infra/`. Each one shows something the configuration alon
 
    It must print `200`.
 
-   The `sweep_failed` alert counts the attempts Cloud Scheduler logs at `ERROR` (the `ritis-sweep-failures` log-based metric) and mails when there are more than four in six hours. Cloud Scheduler did log them so on 01.12.2026 (`NOT_FOUND`) and 10.12.2026 (`UNAVAILABLE`), one entry an attempt; this check shows it still does. Point the job at an address that answers 404, run it five times a minute apart, and wait for the email «sweep keeps failing»:
+   The `sweep_failed` alert counts the attempts Cloud Scheduler logs at `ERROR` (the `ritis-sweep-failures` log-based metric) and mails when there are more than four in six hours. Cloud Scheduler did log them so on 01.12.2026 (`NOT_FOUND`) and 10.12.2026 (`UNAVAILABLE`), one entry an attempt; this check shows it still does. Point the job at an address that answers 404, run it five times a minute apart, and wait for the email «sweep keeps failing». Each run is asked once more, so that makes ten failed attempts, two more for a scheduled run between; on 11.12.2026 the email came 7 minutes after the first:
 
    ```sh
    gcloud scheduler jobs update http ritis-sweep --location=europe-west1 \

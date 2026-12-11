@@ -7,7 +7,7 @@ Everything the API needs on Google Cloud, in project `ritis-dev` (`europe-west1`
 - The `ritis-api` Cloud Run service with its own service account: at most 3 instances of 20 requests each, every request cut at 60 s. That bounds how many requests run at once, not what a flood costs: see «If the traffic alert comes».
 - Secrets in Secret Manager.
 - The sweep in Cloud Scheduler, every ten minutes: payments nobody told the API about, then the owner's notices a down messenger left.
-- Email alerts: any error the API logs, a Lava notice with a wrong webhook key, a failed sweep, traffic far above normal. The monthly budget also writes to the same address.
+- Email alerts: any error the API logs, a Lava notice with a wrong webhook key, a sweep that keeps failing (more than three failed attempts in four hours), traffic far above normal. The monthly budget also writes to the same address.
 - Firestore security rules that let no client in: only the API's service account reaches the bookings.
 
 Firebase Hosting forwards `/api/**` to the service (`firebase.json`).
@@ -156,17 +156,19 @@ Seven checks, run from `infra/`. Each one shows something the configuration alon
 
    It must print `200`.
 
-   The `sweep_failed` alert relies on Cloud Scheduler logging a failed attempt at `ERROR`. It did on the first deploy (01.12.2026: `ERROR`, status `NOT_FOUND`), and this check shows it still does. Point the job at an address that answers 404, run it, and wait for the email «sweep failed»:
+   The `sweep_failed` alert counts the attempts Cloud Scheduler logs at `ERROR` (the `ritis-sweep-failures` log-based metric) and mails when there are more than three in four hours. Cloud Scheduler did log them so on 01.12.2026 (`NOT_FOUND`) and 10.12.2026 (`UNAVAILABLE`), one entry an attempt; this check shows it still does. Point the job at an address that answers 404 and run it twice, a minute apart: each run is asked once more, so that makes four failed attempts. Wait for the email «sweep keeps failing»:
 
    ```sh
    gcloud scheduler jobs update http ritis-sweep --location=europe-west1 \
      --uri="$(terraform output -raw api_url)/api/internal/missing"
    gcloud scheduler jobs run ritis-sweep --location=europe-west1
+   sleep 60
+   gcloud scheduler jobs run ritis-sweep --location=europe-west1
    ```
 
-   Then `terraform apply -var "api_image=$(terraform output -raw api_image)"` puts the address back.
+   Then `terraform apply -var "api_image=$(terraform output -raw api_image)"` puts the address back. The incident closes, with a second email, once the last four hours hold three failed attempts or fewer.
 
-   If no email comes within a few minutes, the level is not `ERROR`. Check which level Cloud Scheduler logs, and correct the filter in `main.tf`:
+   A log-based metric can take up to 10 minutes to show an entry. If no email comes within 15 minutes, the level is not `ERROR`. Check which level Cloud Scheduler logs, and correct the filter in `main.tf`:
 
    ```sh
    gcloud logging read 'resource.type="cloud_scheduler_job"' --limit=3 \

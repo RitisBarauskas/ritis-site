@@ -363,30 +363,60 @@ resource "google_monitoring_alert_policy" "lava_wrong_key" {
   notification_channels = [google_monitoring_notification_channel.owner.id]
 }
 
-# A sweep that never reached the API leaves nothing in the API's logs: Cloud Scheduler's own
-# log of the failed attempt is the trace. It is written at ERROR: seen on 01.12.2026 with the
-# job pointed at an address that answers 404 (infra/README.md, «After the first apply», 4).
+# Failed attempts of the sweep, from Cloud Scheduler's own log: one that never reached the API
+# leaves nothing in the API's logs. Each is written at ERROR, status and all: seen on 01.12.2026
+# with the job pointed at an address that answers 404 (NOT_FOUND), and on 10.12.2026 when a Lava
+# read timed out (UNAVAILABLE, 503), one entry an attempt.
+resource "google_logging_metric" "sweep_failures" {
+  name = "${google_cloud_scheduler_job.sweep.name}-failures"
+  filter = join(" AND ", [
+    "resource.type=\"cloud_scheduler_job\"",
+    "resource.labels.job_id=\"${google_cloud_scheduler_job.sweep.name}\"",
+    "severity>=ERROR",
+  ])
+
+  metric_descriptor {
+    metric_kind = "DELTA"
+    value_type  = "INT64"
+  }
+}
+
+# A sweep that keeps failing: more than three failed attempts in four hours. One attempt that
+# fails is asked again and usually heals (10.12.2026: a Lava read timed out, the retry passed 5 s
+# later), and sends no mail. Lava or the API down fails every run twice, which is mailed within
+# about 20 minutes. One invoice Lava keeps failing on is read again an hour after the last try
+# (api/README.md, «The sweep»), so its fourth failure comes within about three and a half hours,
+# inside the window. The incident closes, with a second email, once the last four hours hold
+# three failures or fewer.
 resource "google_monitoring_alert_policy" "sweep_failed" {
-  display_name = "sweep failed"
+  display_name = "sweep keeps failing"
   combiner     = "OR"
   severity     = "ERROR"
 
   conditions {
-    display_name = "failed run of ${google_cloud_scheduler_job.sweep.name}"
-    condition_matched_log {
+    display_name = "over 3 failed attempts of ${google_cloud_scheduler_job.sweep.name} in 4 hours"
+    condition_threshold {
       filter = join(" AND ", [
         "resource.type=\"cloud_scheduler_job\"",
-        "resource.labels.job_id=\"${google_cloud_scheduler_job.sweep.name}\"",
-        "severity>=ERROR",
+        "metric.type=\"logging.googleapis.com/user/${google_logging_metric.sweep_failures.name}\"",
       ])
+      aggregations {
+        alignment_period     = "14400s"
+        per_series_aligner   = "ALIGN_SUM"
+        cross_series_reducer = "REDUCE_SUM"
+      }
+      comparison      = "COMPARISON_GT"
+      threshold_value = 3
+      # A minute, not none: with no duration, missing data is not looked at, and a log-based
+      # metric has no data while nothing fails.
+      duration                = "60s"
+      evaluation_missing_data = "EVALUATION_MISSING_DATA_INACTIVE"
     }
   }
 
   alert_strategy {
-    notification_rate_limit {
-      period = "3600s"
-    }
-    auto_close = "7200s"
+    auto_close           = "7200s"
+    notification_prompts = ["OPENED", "CLOSED"]
   }
 
   notification_channels = [google_monitoring_notification_channel.owner.id]

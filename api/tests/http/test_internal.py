@@ -66,9 +66,11 @@ def test_a_sweep_that_could_not_deliver_fails_for_the_scheduler(
 
     answer = client.post(SWEEP_PATH, headers={"Authorization": f"Bearer {SWEEP_TOKEN}"})
 
-    # Both are what the owner's alerts watch: a failed run, and an error in the log.
+    # A failed run is what the owner's alert counts; the log says why, below the error alert's
+    # level, so one failure the next attempt heals sends no mail.
     assert (answer.status_code, answer.json()) == (503, {"detail": "sweep_failed"})
-    assert [r.levelname for r in caplog.records if r.name == "ritis_api.http.internal"] == ["ERROR"]
+    internal = [r.levelname for r in caplog.records if r.name == "ritis_api.http.internal"]
+    assert internal == ["WARNING"]
 
 
 def test_without_their_tokens_the_routes_do_not_exist(

@@ -96,20 +96,29 @@ resource "google_firestore_field" "expire_at" {
 # Only the API reaches the bookings, through its service account, which security rules do not
 # apply to. Nothing else may, whatever a new database would allow by default: these rules say so
 # rather than leave it to the default.
+#
+# Byte for byte the rules first applied (01.12.2026, from a Windows checkout): every line ends in
+# CRLF, rebuilt so from whatever line endings the checkout gives. Other bytes replace the release,
+# which the provider does by deleting it and creating it again, and what Firestore enforces while
+# no release exists is not documented.
+locals {
+  firestore_rules = <<-RULES
+    rules_version = '2';
+    service cloud.firestore {
+      match /databases/{database}/documents {
+        match /{document=**} {
+          allow read, write: if false;
+        }
+      }
+    }
+  RULES
+}
+
 resource "google_firebaserules_ruleset" "firestore" {
   source {
     files {
       name    = "firestore.rules"
-      content = <<-RULES
-        rules_version = '2';
-        service cloud.firestore {
-          match /databases/{database}/documents {
-            match /{document=**} {
-              allow read, write: if false;
-            }
-          }
-        }
-      RULES
+      content = replace(replace(local.firestore_rules, "\r", ""), "\n", "\r\n")
     }
   }
 
@@ -301,8 +310,8 @@ resource "google_monitoring_notification_channel" "owner" {
   depends_on = [google_project_service.this]
 }
 
-# Every error the API logs: a crash, the store or the payment provider failing, the messenger
-# refusing a notice. The API writes JSON lines with `severity` (RITIS_LOG_FORMAT above), so the
+# Every error the API logs: a crash, the store or the payment provider failing, a bug in the
+# notifier. The API writes JSON lines with `severity` (RITIS_LOG_FORMAT above), so the
 # level is what Cloud Logging filters on. Cloud Run's own request log writes every 5xx at ERROR
 # too, the sweep's 503 among them (seen 10.12.2026): that one is left to sweep_failed below,
 # which counts the sweep's failed attempts, so one failure sends no mail.

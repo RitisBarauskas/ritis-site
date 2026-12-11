@@ -614,8 +614,15 @@ MUTATIONS = [
     ),
     M(
         "http/internal.py",
-        'log.error("the sweep left work undone: the payment provider or the messenger failed")',
+        'log.warning("the sweep left work undone: the payment provider or the messenger failed")',
         "pass",
+        "test_a_sweep_that_could_not_deliver_fails_for_the_scheduler",
+    ),
+    # Below the error alert's level: one failed run must not mail (infra/, sweep_failed).
+    M(
+        "http/internal.py",
+        "log.warning(",
+        "log.error(",
         "test_a_sweep_that_could_not_deliver_fails_for_the_scheduler",
     ),
     # What a request, and a flood of them, may cost.

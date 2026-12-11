@@ -301,9 +301,11 @@ resource "google_monitoring_notification_channel" "owner" {
   depends_on = [google_project_service.this]
 }
 
-# Every error the API logs: a crash, the store or the payment provider failing, a sweep that
-# could not finish its work. The API writes JSON lines with `severity`
-# (RITIS_LOG_FORMAT above), so the level is what Cloud Logging filters on.
+# Every error the API logs: a crash, the store or the payment provider failing, the messenger
+# refusing a notice. The API writes JSON lines with `severity` (RITIS_LOG_FORMAT above), so the
+# level is what Cloud Logging filters on. Cloud Run's own request log writes every 5xx at ERROR
+# too, the sweep's 503 among them (seen 10.12.2026): that one is left to sweep_failed below,
+# which counts the sweep's failed attempts, so one failure sends no mail.
 resource "google_monitoring_alert_policy" "api_errors" {
   display_name = "ritis-api logged an error"
   combiner     = "OR"
@@ -316,6 +318,7 @@ resource "google_monitoring_alert_policy" "api_errors" {
         "resource.type=\"cloud_run_revision\"",
         "resource.labels.service_name=\"${google_cloud_run_v2_service.api.name}\"",
         "severity>=ERROR",
+        "NOT httpRequest.requestUrl=\"${google_cloud_scheduler_job.sweep.http_target[0].uri}\"",
       ])
     }
   }
@@ -363,30 +366,61 @@ resource "google_monitoring_alert_policy" "lava_wrong_key" {
   notification_channels = [google_monitoring_notification_channel.owner.id]
 }
 
-# A sweep that never reached the API leaves nothing in the API's logs: Cloud Scheduler's own
-# log of the failed attempt is the trace. It is written at ERROR: seen on 01.12.2026 with the
-# job pointed at an address that answers 404 (infra/README.md, «After the first apply», 4).
+# Failed attempts of the sweep, from Cloud Scheduler's own log: one that never reached the API
+# leaves nothing in the API's logs. Each is written at ERROR, one entry an attempt: seen on
+# 01.12.2026 with the job pointed at an address that answers 404 (NOT_FOUND), and on 10.12.2026
+# when Lava failed (UNAVAILABLE, the API's 503).
+resource "google_logging_metric" "sweep_failures" {
+  name = "${google_cloud_scheduler_job.sweep.name}-failures"
+  filter = join(" AND ", [
+    "resource.type=\"cloud_scheduler_job\"",
+    "resource.labels.job_id=\"${google_cloud_scheduler_job.sweep.name}\"",
+    "severity>=ERROR",
+  ])
+
+  metric_descriptor {
+    metric_kind = "DELTA"
+    value_type  = "INT64"
+  }
+}
+
+# A sweep that keeps failing: more than four failed attempts in six hours. A failed attempt is
+# asked again, and an invoice Lava failed on is read again only an hour later (api/README.md,
+# «The sweep»), so the second attempt usually passes. On 10.12.2026 Lava failed four reads
+# between 16:50 and 19:40, on two invoices, and answered the reads after: no mail for that.
+# Lava down fails each open invoice once every 60 to 70 minutes: with one open, the fifth failure
+# comes within about four and a half hours, with more sooner. The API down fails every attempt,
+# mailed within about half an hour. The incident closes, with a second email, once the last six
+# hours hold four failures or fewer.
 resource "google_monitoring_alert_policy" "sweep_failed" {
-  display_name = "sweep failed"
+  display_name = "sweep keeps failing"
   combiner     = "OR"
   severity     = "ERROR"
 
   conditions {
-    display_name = "failed run of ${google_cloud_scheduler_job.sweep.name}"
-    condition_matched_log {
+    display_name = "over 4 failed attempts of ${google_cloud_scheduler_job.sweep.name} in 6 hours"
+    condition_threshold {
       filter = join(" AND ", [
         "resource.type=\"cloud_scheduler_job\"",
-        "resource.labels.job_id=\"${google_cloud_scheduler_job.sweep.name}\"",
-        "severity>=ERROR",
+        "metric.type=\"logging.googleapis.com/user/${google_logging_metric.sweep_failures.name}\"",
       ])
+      aggregations {
+        alignment_period     = "21600s"
+        per_series_aligner   = "ALIGN_SUM"
+        cross_series_reducer = "REDUCE_SUM"
+      }
+      comparison      = "COMPARISON_GT"
+      threshold_value = 4
+      # A minute, not none: with no duration, missing data is not looked at, and a log-based
+      # metric has no data while nothing fails.
+      duration                = "60s"
+      evaluation_missing_data = "EVALUATION_MISSING_DATA_INACTIVE"
     }
   }
 
   alert_strategy {
-    notification_rate_limit {
-      period = "3600s"
-    }
-    auto_close = "7200s"
+    auto_close           = "7200s"
+    notification_prompts = ["OPENED", "CLOSED"]
   }
 
   notification_channels = [google_monitoring_notification_channel.owner.id]

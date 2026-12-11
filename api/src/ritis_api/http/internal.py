@@ -44,10 +44,10 @@ def internal_router(
         _authorize(sweep_token, authorization)
         if sweep.run():
             return JSONResponse({"finished": True})
-        # An error in the log is what the owner's alert watches (infra/), and a 5xx is a failed
-        # run to Cloud Scheduler: a provider or a messenger that keeps failing is noticed both
-        # ways.
-        log.error("the sweep left work undone: the payment provider or the messenger failed")
+        # A 5xx is a failed attempt to Cloud Scheduler, which asks once more and logs each one:
+        # the owner's alert counts them (infra/), so one failure sends no mail and failures that
+        # keep coming do. A warning, not an error: the error alert mails on every one.
+        log.warning("the sweep left work undone: the payment provider or the messenger failed")
         return JSONResponse({"detail": "sweep_failed"}, status_code=503)
 
     def owner(authorization: Annotated[str | None, Header()] = None) -> None:

@@ -45,9 +45,8 @@ def internal_router(
         if sweep.run():
             return JSONResponse({"finished": True})
         # A 5xx is a failed attempt to Cloud Scheduler, which asks once more and logs each one:
-        # the owner's alert counts them (infra/), so a timeout the next attempt heals sends no
-        # mail and a failure that keeps coming back does. A warning, not an error: the error
-        # alert mails on every one.
+        # the owner's alert counts them (infra/), so one failure sends no mail and failures that
+        # keep coming do. A warning, not an error: the error alert mails on every one.
         log.warning("the sweep left work undone: the payment provider or the messenger failed")
         return JSONResponse({"detail": "sweep_failed"}, status_code=503)
 

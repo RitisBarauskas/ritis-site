@@ -68,6 +68,9 @@ _RETRYABLE = frozenset(
     {BookingStatus.AWAITING_PAYMENT, BookingStatus.DECLINED, BookingStatus.EXPIRED}
 )
 _SETTLED = frozenset({BookingStatus.PAID, BookingStatus.REFUNDED})
+# Closed on the provider's read or by the clock, without a payment.
+_UNPAID = frozenset({BookingStatus.DECLINED, BookingStatus.EXPIRED})
+_UNPAID_ATTEMPT = frozenset({AttemptStatus.DECLINED, AttemptStatus.EXPIRED})
 # Published: the privacy policy keeps the form of a booking never paid for this long.
 UNPAID_RETENTION = timedelta(days=30)
 # Published: how long a bank transfer is given to arrive, in the offer (6.2) and the Georgian
@@ -87,7 +90,7 @@ class ProviderCase(StrEnum):
 
     CHARGEBACK = "the customer's bank disputes the charge (chargeback)"
     # Told of a payment that reading the order still does not show.
-    PAYMENT_UNCONFIRMED = "told paid, but the order still reads unpaid"
+    PAYMENT_UNCONFIRMED = "told paid, but reading the order does not show it"
     # A provider that keeps no running total of refunds: what went back in all is summed by hand.
     REFUNDED_IN_PART = "a part of the charge was refunded"
 
@@ -171,7 +174,8 @@ class Booking:
 
     @property
     def open_attempt(self) -> PaymentAttempt | None:
-        """The attempt the customer can still pay through, if any."""
+        """The attempt whose checkout is open, if any; whether the customer is to pay through it,
+        open_checkout_url says."""
         attempt = self.current_attempt
         if self.status is BookingStatus.AWAITING_PAYMENT and attempt and attempt.is_open:
             return attempt
@@ -179,21 +183,34 @@ class Booking:
 
     @property
     def open_checkout_url(self) -> str | None:
-        """Where the customer can still pay, if a checkout is open."""
+        """Where the customer is to pay, if a checkout is open and no payment is awaited."""
         attempt = self.open_attempt
-        return attempt.checkout_url if attempt else None
+        return attempt.checkout_url if attempt and not self.told_paid_unconfirmed else None
 
     @property
-    def awaited_attempt(self) -> PaymentAttempt | None:
-        """The order whose outcome is still to be read from its provider, the longest unseen
+    def told_paid_unconfirmed(self) -> bool:
+        """The provider told one of the orders was paid, and its charge has not shown yet: the
+        money may have moved, so the customer is given nothing to pay, old or new."""
+        return any(a.told_paid_unconfirmed for a in self.attempts)
+
+    @property
+    def awaited_attempts(self) -> list[PaymentAttempt]:
+        """The orders whose outcome is still to be read from their provider, the longest unseen
         first: the open one, and any the provider told was paid whose charge has not shown,
         whatever became of the booking since. Until that charge shows or a human looks, the
         money may have moved."""
-        return min(self._awaited(), key=_last_seen, default=None)
+        open_attempt = self.open_attempt
+        awaited = [a for a in self.attempts if a is open_attempt or a.told_paid_unconfirmed]
+        return sorted(awaited, key=_last_seen)
+
+    @property
+    def awaited_attempt(self) -> PaymentAttempt | None:
+        """The awaited order unseen longest."""
+        return next(iter(self.awaited_attempts), None)
 
     @property
     def payment_open_as_of(self) -> datetime | None:
-        """The last time the awaited order was known to be unsettled: when it began, then each
+        """The last time awaited_attempt was known to be unsettled: when it began, then each
         time the provider was asked and gave no outcome. None when no order is awaited. The
         sweep's queue; stored under this name."""
         attempt = self.awaited_attempt
@@ -202,8 +219,10 @@ class Booking:
     @property
     def can_retry_payment(self) -> bool:
         attempt = self.current_attempt
-        return self.status in _RETRYABLE and (
-            attempt is None or attempt.status is not AttemptStatus.PENDING
+        return (
+            self.status in _RETRYABLE
+            and not self.told_paid_unconfirmed
+            and (attempt is None or attempt.status is not AttemptStatus.PENDING)
         )
 
     @property
@@ -293,17 +312,23 @@ class Booking:
         return True
 
     def payment_announced(self, order_id: OrderId, now: datetime) -> bool:
-        """The provider told the order was paid, and reading the order does not show it yet.
-        Returns False when that is already known, or the charge is already recorded."""
+        """The provider told the order was paid, and reading the order does not show it yet, or
+        fails. An order already closed unpaid is awaited again, and its booking with it: the same as
+        if the telling had come first. Returns False when that is already known, or the charge
+        is already recorded."""
         attempt = self.attempt(order_id)
         if attempt.announced_paid_at is not None or attempt.status is AttemptStatus.APPROVED:
             return False
         attempt.announced_paid_at = now
+        if attempt.status in _UNPAID_ATTEMPT:
+            attempt.status = AttemptStatus.PENDING
+        if self.status in _UNPAID:
+            self.status = BookingStatus.AWAITING_PAYMENT
         return True
 
     def payment_unconfirmed(self, order_id: OrderId, now: datetime, after: timedelta) -> bool:
-        """The provider was asked about an order it told was paid, and the charge did not show,
-        for `after` or longer since that telling: a case for a human, flagged once; the order is
+        """The provider was asked about an order it told was paid, `after` or longer since that
+        telling, and the charge did not show: a case for a human, flagged once; the order is
         looked at, so the sweep takes the others first. Decided on the booking as it stands, so
         a retry after someone else's change decides again: returns False when the order is not
         told paid any more (its charge recorded, or a human cleared it) or not for that long."""
@@ -424,7 +449,9 @@ class Booking:
         if told_paid or attempt.status in {attempt_status, AttemptStatus.APPROVED}:
             return False
         attempt.status = attempt_status
-        if self.status is BookingStatus.AWAITING_PAYMENT and attempt is self.current_attempt:
+        # While another order is told paid, the booking awaits that one's charge.
+        awaits_only_this = attempt is self.current_attempt and not self.told_paid_unconfirmed
+        if self.status is BookingStatus.AWAITING_PAYMENT and awaits_only_this:
             self.status = booking_status
         return True
 
@@ -460,12 +487,8 @@ class Booking:
     def _flagged_with(self, reason: str) -> bool:
         return self.review_reason is not None and reason in self.review_reason.split("; ")
 
-    def _awaited(self) -> list[PaymentAttempt]:
-        open_attempt = self.open_attempt
-        return [a for a in self.attempts if a is open_attempt or a.told_paid_unconfirmed]
-
     def _awaited_order(self, order_id: OrderId) -> PaymentAttempt | None:
-        return next((a for a in self._awaited() if a.order_id == order_id), None)
+        return next((a for a in self.awaited_attempts if a.order_id == order_id), None)
 
 
 def _last_seen(attempt: PaymentAttempt) -> datetime:

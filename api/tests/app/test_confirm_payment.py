@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from functools import partial
+
 import pytest
 
 from ritis_api.adapters.memory import InMemoryBookingRepository
@@ -11,6 +13,7 @@ from ritis_api.ports.payments import PaymentProviderError
 from tests.conftest import (
     LIFETIME,
     PRICE,
+    RECHECK,
     UNCONFIRMED,
     make_confirm_payment,
     order_of,
@@ -141,7 +144,8 @@ def test_a_paid_notice_the_read_calls_failed_is_flagged_not_recorded_declined(
 
     with pytest.raises(NotChargedYetError):
         confirm_payment.paid(payment_of(booking))
-    assert (repository.get(booking.id).status, notifier.review) == (BookingStatus.DECLINED, [])
+    waiting = repository.get(booking.id)
+    assert (waiting.status, notifier.review) == (BookingStatus.AWAITING_PAYMENT, [])
 
     clock.advance(UNCONFIRMED.total_seconds())
     # Flagged, and still not acknowledged: Lava keeps telling, and each telling reads again.
@@ -246,6 +250,124 @@ def test_an_order_told_paid_is_not_closed_by_a_read_that_says_declined(
     stored = repository.get(booking.id)
     assert stored.status is BookingStatus.AWAITING_PAYMENT
     assert not stored.can_retry_payment, "the customer is not offered a second payment"
+
+
+def test_an_order_told_paid_after_it_expired_is_read_on_by_the_page_until_its_charge_shows(
+    confirm_payment: ConfirmPayment,
+    provider: FakeProvider,
+    notifier: RecordingNotifier,
+    clock: Clock,
+    booking: Booking,
+) -> None:
+    # Paid in the link's last seconds: the page's poll closes the order by the clock before
+    # Lava's notice comes, and Lava's own read lags behind its notice.
+    clock.advance(LIFETIME.total_seconds())
+    assert confirm_payment.refresh(booking.id).status is BookingStatus.EXPIRED
+    with pytest.raises(NotChargedYetError):
+        confirm_payment.paid(payment_of(booking))
+    clock.advance(RECHECK.total_seconds())
+
+    waiting = confirm_payment.refresh(booking.id)
+    assert (waiting.status, waiting.can_retry_payment, waiting.open_checkout_url) == (
+        BookingStatus.AWAITING_PAYMENT,
+        False,
+        None,
+    )
+
+    provider.approve(order_of(booking))
+    clock.advance(RECHECK.total_seconds())
+    assert confirm_payment.refresh(booking.id).status is BookingStatus.PAID
+    assert (notifier.paid, notifier.review) == ([booking.id], [])
+
+
+def test_an_order_told_paid_is_remembered_when_it_cannot_be_read(
+    confirm_payment: ConfirmPayment,
+    provider: FakeProvider,
+    clock: Clock,
+    open_booking: OpenBooking,
+) -> None:
+    for closed_first in (True, False):
+        booking = open_booking.start(start_command(key=f"key-closed-first-{closed_first}"))
+        if closed_first:
+            clock.advance(LIFETIME.total_seconds())
+            assert confirm_payment.refresh(booking.id).status is BookingStatus.EXPIRED
+        provider.failing[order_of(booking)] = PaymentProviderError("timeout")
+        with pytest.raises(PaymentProviderError):
+            confirm_payment.paid(payment_of(booking))
+        del provider.failing[order_of(booking)]
+        clock.advance(LIFETIME.total_seconds())
+
+        waiting = confirm_payment.refresh(booking.id)
+        assert waiting.status is BookingStatus.AWAITING_PAYMENT, closed_first
+        assert not waiting.can_retry_payment
+        assert waiting.open_checkout_url is None
+
+        provider.approve(order_of(booking))
+        clock.advance(RECHECK.total_seconds())
+        assert confirm_payment.refresh(booking.id).status is BookingStatus.PAID
+
+
+@pytest.mark.parametrize("asked_by", ["sweep", "notice"])
+def test_an_order_told_paid_that_cannot_be_read_is_flagged_once_after_the_lag(
+    asked_by: str,
+    confirm_payment: ConfirmPayment,
+    provider: FakeProvider,
+    notifier: RecordingNotifier,
+    clock: Clock,
+    booking: Booking,
+) -> None:
+    # The customer paid, and every read of the order fails: no one else will tell the owner.
+    provider.failing[order_of(booking)] = PaymentProviderError("an answer we do not accept")
+    with pytest.raises(PaymentProviderError):
+        confirm_payment.paid(payment_of(booking))
+
+    ask = (
+        partial(confirm_payment.reconcile, booking.id)
+        if asked_by == "sweep"
+        else partial(confirm_payment.paid, payment_of(booking))
+    )
+    for later, flags in ((UNCONFIRMED.total_seconds() - 1, 0), (1, 1), (1, 1)):
+        clock.advance(later)
+        with pytest.raises(PaymentProviderError):
+            ask()
+        assert len(notifier.review) == flags
+
+
+def test_the_page_reads_every_awaited_order(
+    confirm_payment: ConfirmPayment,
+    provider: FakeProvider,
+    clock: Clock,
+    open_booking: OpenBooking,
+    booking: Booking,
+) -> None:
+    clock.advance(LIFETIME.total_seconds())
+    confirm_payment.refresh(booking.id)
+    newer = open_booking.retry(booking.id)
+    with pytest.raises(NotChargedYetError):
+        confirm_payment.paid(payment_of(booking))
+    # The older order is told paid, the newer one was paid too, and nobody told of it.
+    provider.approve(order_of(newer))
+    clock.advance(RECHECK.total_seconds())
+
+    assert confirm_payment.refresh(booking.id).status is BookingStatus.PAID
+
+
+def test_the_page_reads_an_older_order_told_paid_until_its_charge_shows(
+    confirm_payment: ConfirmPayment,
+    provider: FakeProvider,
+    clock: Clock,
+    open_booking: OpenBooking,
+    booking: Booking,
+) -> None:
+    clock.advance(LIFETIME.total_seconds())
+    confirm_payment.refresh(booking.id)
+    open_booking.retry(booking.id)
+    with pytest.raises(NotChargedYetError):
+        confirm_payment.paid(payment_of(booking))
+    provider.approve(order_of(booking))
+    clock.advance(RECHECK.total_seconds())
+
+    assert confirm_payment.refresh(booking.id).status is BookingStatus.PAID
 
 
 def test_an_expiry_decided_before_a_paid_notice_was_stored_is_not_applied_after_it(

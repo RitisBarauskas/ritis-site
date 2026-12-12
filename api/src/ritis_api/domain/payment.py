@@ -75,13 +75,13 @@ class PaymentAttempt:
     # When the provider was last asked about this awaited order (Booking.awaited_attempt) and
     # gave no outcome.
     checked_at: datetime | None = None
-    # When the provider first told the order was paid while reading the order did not show it:
+    # When the provider first told the order was paid while reading it did not show that, or failed:
     # from then on only a charge or a human closes the order (Booking).
     announced_paid_at: datetime | None = None
 
     @property
     def is_open(self) -> bool:
-        """A checkout exists and the customer can still pay through it."""
+        """A checkout exists and no outcome of it is recorded."""
         return self.status is AttemptStatus.PENDING and self.checkout_url is not None
 
     @property

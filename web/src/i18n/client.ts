@@ -33,6 +33,8 @@ export interface ClientText {
   notOpened: Screen;
   /** Still in flight when the booking page stops asking: the checkout is open. */
   stillWaiting: Screen;
+  /** The same, with no checkout to go back to: most often a payment made and not yet recorded. */
+  paymentNotSeen: Screen;
   /** Awaiting a bank transfer: the account, the booking's number and the deadline follow. */
   awaitingTransfer: Screen;
   /** Unpaid past the time a transfer is given: the account is no longer shown. */
@@ -83,6 +85,7 @@ const ru: ClientText = {
   },
   notOpened: { title: 'Не удалось открыть оплату', text: 'Платёжный сервис не ответил. Попробуйте открыть оплату ещё раз.' },
   stillWaiting: { title: 'Оплата пока не подтвердилась', text: 'Если вы ещё не оплатили, вернитесь к оплате. Если деньги списались, я это увижу и напишу вам.' },
+  paymentNotSeen: { title: 'Оплата пока не подтвердилась', text: 'Если вы оплатили, ещё раз платить не нужно: я увижу деньги и напишу вам.' },
   awaitingTransfer: { title: 'Ждём перевод', text: 'Переведите сумму на счёт ниже так, чтобы она поступила до указанного срока, и укажите номер брони в назначении платежа. Прийти должна вся сумма: комиссию банка, если она есть, платит отправитель. Деньги, пришедшие после срока, я верну. Сохраните ссылку на эту страницу: в ней номер брони. Как только деньги придут, я отмечу бронь оплаченной и напишу вам.' },
   transferClosed: { title: 'Срок перевода прошёл', text: 'Если деньги пришли вовремя, я отмечу бронь оплаченной и напишу вам; пришедшие позже — верну. Чтобы заказать работу, оформите новую бронь.' },
   notFoundTitle: 'Бронь не найдена',
@@ -128,6 +131,7 @@ const en: ClientText = {
   },
   notOpened: { title: 'The payment could not be opened', text: 'The payment service did not respond. Try opening the payment again.' },
   stillWaiting: { title: 'The payment is not confirmed yet', text: 'If you have not paid yet, go back to the payment. If the money was charged, I will see it and write to you.' },
+  paymentNotSeen: { title: 'The payment is not confirmed yet', text: 'If you have paid, do not pay again: I will see the money and write to you.' },
   awaitingTransfer: { title: 'Awaiting your transfer', text: 'Transfer the amount to the account below so that it arrives by the time shown, with the booking number as the payment reference. The whole amount must arrive: any bank fee is the sender’s. Money arriving later I will send back. Keep the link to this page: the booking number is in it. As soon as the money arrives, I will mark the booking paid and write to you.' },
   transferClosed: { title: 'The time to transfer has passed', text: 'If the money arrived in time, I will mark the booking paid and write to you; money arriving later I will send back. To order the work, make a new booking.' },
   notFoundTitle: 'Booking not found',
@@ -173,6 +177,7 @@ const ka: ClientText = {
   },
   notOpened: { title: 'გადახდის გახსნა ვერ მოხერხდა', text: 'გადახდის სერვისმა არ უპასუხა. სცადეთ გადახდის ხელახლა გახსნა.' },
   stillWaiting: { title: 'გადახდა ჯერ არ დადასტურებულა', text: 'თუ ჯერ არ გადაგიხდიათ, დაბრუნდით გადახდის გვერდზე. თუ თანხა ჩამოგეჭრათ, ამას დავინახავ და მოგწერთ.' },
+  paymentNotSeen: { title: 'გადახდა ჯერ არ დადასტურებულა', text: 'თუ გადაიხადეთ, ხელახლა გადახდა საჭირო არ არის: თანხას დავინახავ და მოგწერთ.' },
   awaitingTransfer: { title: 'ველოდებით გადარიცხვას', text: 'გადმორიცხეთ თანხა ქვემოთ მითითებულ ანგარიშზე ისე, რომ ვადის ამოწურვამდე შევიდეს, და გადახდის დანიშნულებაში მიუთითეთ ჯავშნის ნომერი. ანგარიშზე სრული თანხა უნდა შევიდეს: ბანკის საკომისიოს, თუ ასეთი არსებობს, გამგზავნი იხდის. ვადის შემდეგ მიღებულ თანხას დაგიბრუნებთ. შეინახეთ ამ გვერდის ბმული: მასშია ჯავშნის ნომერი. თანხის მიღებისთანავე ჯავშანს გადახდილად მოვნიშნავ და მოგწერთ.' },
   transferClosed: { title: 'გადარიცხვის ვადა გავიდა', text: 'თუ თანხა დროულად შევიდა, ჯავშანს გადახდილად მოვნიშნავ და მოგწერთ; უფრო გვიან მიღებულ თანხას დაგიბრუნებთ. სამუშაოს შესაკვეთად ხელახლა დაჯავშნეთ.' },
   notFoundTitle: 'ჯავშანი ვერ მოიძებნა',

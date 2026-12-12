@@ -14,8 +14,9 @@ interface Actions {
 const BOOKING_ID = /^[0-9a-f]{32}$/;
 
 /**
- * A card payment is still to be settled: a checkout is open, or is being opened. A transfer
- * takes days and is recorded by hand, so asking again would not see it arrive.
+ * A card payment is still to be settled: a checkout is open or being opened, or the provider told
+ * of a payment whose charge it has yet to show. A transfer takes days and is recorded by hand, so
+ * asking again would not see it arrive.
  */
 const inFlight = (booking: BookingView) =>
   booking.payment === 'card' && booking.status === 'awaiting_payment' && !booking.can_retry_payment;
@@ -105,7 +106,10 @@ export class BookingStatusPage {
         if (failure === 'not_found') return;
       }
     }
-    if (waiting) this.show(this.text.stillWaiting, { resume: waiting.checkout_url });
+    if (!waiting) return;
+    if (waiting.checkout_url) this.show(this.text.stillWaiting, { resume: waiting.checkout_url });
+    // Nothing to go back to: most often the provider told of the payment and has yet to show it.
+    else this.show(this.text.paymentNotSeen);
   }
 
   private async payAgain(id: string): Promise<void> {

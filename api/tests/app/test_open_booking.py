@@ -7,7 +7,7 @@ import pytest
 
 from ritis_api.adapters.memory import InMemoryBookingRepository
 from ritis_api.app.catalog import Catalog, CurrencyNotSoldError, Offer, Prices
-from ritis_api.app.confirm_payment import ConfirmPayment
+from ritis_api.app.confirm_payment import ConfirmPayment, NotChargedYetError
 from ritis_api.app.open_booking import (
     EmailNotTakenError,
     EmailRequiredError,
@@ -391,6 +391,53 @@ class TestRetry:
         again = open_booking.retry(booking.id)
         assert order_of(again) != order_of(booking)
         assert again.open_checkout_url is not None
+
+    def test_an_order_told_paid_after_it_expired_is_not_paid_again(
+        self,
+        open_booking: OpenBooking,
+        confirm_payment: ConfirmPayment,
+        provider: FakeProvider,
+        clock: Clock,
+    ) -> None:
+        # The page still offers to pay again: it last asked before Lava told of the payment.
+        booking = open_booking.start(start_command())
+        clock.advance(LIFETIME.total_seconds())
+        confirm_payment.confirm(payment_of(booking))
+        with pytest.raises(NotChargedYetError):
+            confirm_payment.paid(payment_of(booking))
+
+        # Whether or not the provider can be asked now.
+        provider.failing[order_of(booking)] = PaymentProviderError("timeout")
+
+        with pytest.raises(BookingError):
+            open_booking.retry(booking.id)
+        again = open_booking.start(start_command())
+
+        assert (again.status, again.open_checkout_url) == (BookingStatus.AWAITING_PAYMENT, None)
+        assert len(provider.checkout_requests) == 1
+
+    def test_an_older_order_told_paid_takes_the_newer_checkout_away(
+        self,
+        open_booking: OpenBooking,
+        confirm_payment: ConfirmPayment,
+        provider: FakeProvider,
+        clock: Clock,
+    ) -> None:
+        first = open_booking.start(start_command())
+        first_payment = payment_of(first)
+        clock.advance(LIFETIME.total_seconds())
+        confirm_payment.confirm(first_payment)
+        second = open_booking.retry(first.id)
+        with pytest.raises(NotChargedYetError):
+            confirm_payment.paid(first_payment)
+
+        with pytest.raises(BookingError):
+            open_booking.retry(first.id)
+        again = open_booking.start(start_command())
+
+        assert order_of(again) == order_of(second)
+        assert again.open_checkout_url is None
+        assert len(provider.checkout_requests) == 2
 
     def test_a_late_payment_of_an_expired_order_is_still_recorded(
         self,

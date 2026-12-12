@@ -126,6 +126,71 @@ class TestToldPaid:
             )
             assert not booking.can_retry_payment, "the customer is not asked to pay twice"
 
+    def test_told_after_it_was_closed_it_is_awaited_again_as_if_told_before(self) -> None:
+        for failure in (DECLINED, EXPIRED):
+            booking = with_checkout(new_booking(), O1)
+            booking.apply_report(O1, failure, NOW)
+            assert booking.can_retry_payment
+
+            assert booking.payment_announced(O1, NOW) is True
+
+            assert (status(booking), booking.attempt(O1).status) == (
+                BookingStatus.AWAITING_PAYMENT,
+                AttemptStatus.PENDING,
+            )
+            assert not booking.can_retry_payment, "the customer is not asked to pay twice"
+
+    def test_its_checkout_is_not_handed_out_while_its_charge_is_awaited(self) -> None:
+        booking = with_checkout(new_booking(), O1)
+        assert booking.open_checkout_url is not None
+
+        booking.payment_announced(O1, NOW)
+
+        assert booking.open_checkout_url is None
+        assert booking.open_attempt is booking.attempt(O1), "the page's poll reads it on"
+
+    def test_told_of_an_older_order_no_newer_one_is_to_be_paid(self) -> None:
+        # Closed by the clock, the customer opened a second checkout; then the first is told paid.
+        booking = with_checkout(new_booking(), O1)
+        booking.apply_report(O1, EXPIRED, NOW)
+        with_checkout(booking, O2)
+
+        booking.payment_announced(O1, NOW)
+        assert booking.open_checkout_url is None
+
+        # The second lapses unpaid: still no third payment to ask for.
+        assert booking.apply_report(O2, EXPIRED, NOW) is True
+        assert booking.attempt(O2).status is AttemptStatus.EXPIRED
+        assert status(booking) is BookingStatus.AWAITING_PAYMENT
+        assert not booking.can_retry_payment
+
+        booking.apply_report(O1, charged(), NOW)
+        assert (status(booking), booking.review_reason) == (BookingStatus.PAID, None)
+
+    def test_told_of_an_older_order_once_the_newer_one_lapsed(self) -> None:
+        booking = with_checkout(new_booking(), O1)
+        booking.apply_report(O1, EXPIRED, NOW)
+        with_checkout(booking, O2)
+        booking.apply_report(O2, DECLINED, NOW)
+
+        booking.payment_announced(O1, NOW)
+
+        assert status(booking) is BookingStatus.AWAITING_PAYMENT
+        assert not booking.can_retry_payment
+
+    def test_told_of_an_order_a_paid_or_flagged_booking_stays_as_it_is(self) -> None:
+        paid = with_checkout(new_booking(), O1)
+        paid.apply_report(O1, EXPIRED, NOW)
+        with_checkout(paid, O2)
+        paid.apply_report(O2, charged(), NOW)
+        paid.payment_announced(O1, NOW)
+        assert status(paid) is BookingStatus.PAID
+
+        flagged = with_checkout(new_booking(), O1)
+        flagged.report_order_lost(O1, NOW)
+        flagged.payment_announced(O1, NOW)
+        assert status(flagged) is BookingStatus.NEEDS_REVIEW
+
     def test_flagged_it_is_still_awaited_and_kept(self) -> None:
         booking = told_paid_and_flagged()
 

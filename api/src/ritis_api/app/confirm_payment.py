@@ -6,8 +6,9 @@ request, the periodic sweep. Repeating a confirmation is harmless.
 A checkout still unpaid past its lifetime is taken as expired here, whatever the provider
 says: a provider that never tells an order expired would otherwise hold a booking open for
 good. Not one the provider told was paid: its own read may lag behind its notice. The booking
-takes no expiry or failure for such an order; it is flagged for a human once the read has
-disagreed for `unconfirmed_after`. Each telling after that reads the order again, and so does
+takes no expiry or failure for such an order; it is flagged for a human when the order is asked
+about `unconfirmed_after` or later since the telling, and the charge still does not show: the
+order reads unpaid, or cannot be read. Each telling after that reads the order again, and so does
 the sweep after the provider stops telling, whatever became of the booking, until the charge
 shows or a human looks: a charge that shows late is still recorded.
 """
@@ -67,22 +68,27 @@ class ConfirmPayment:
     def paid(self, payment_id: str) -> Booking:
         """The provider tells that its order `payment_id` was paid: read it and record it.
 
-        A read that does not show the charge, unpaid or failed alike, is remembered on the order
-        and raises NotChargedYetError, for the provider to tell again and the order to be read
-        again; once the read has disagreed for `unconfirmed_after`, the booking is also flagged
-        for a human.
+        A read that does not show the charge, unpaid or failed alike, raises NotChargedYetError,
+        and an order that could not be read PaymentProviderError, for the provider to tell again
+        and the order to be read again. Either way the order is remembered as told paid: the
+        customer is not to pay again before that. `unconfirmed_after` since the first telling,
+        the booking is also flagged for a human.
         """
         booking, attempt = self._order(payment_id)
         order_id = attempt.order_id
-        report = self._provider.report(attempt)
-        if isinstance(report, Charged):
-            return self._record(booking, lambda b: b.apply_report(order_id, report, self._clock()))
 
         def told(b: Booking) -> bool:
             now = self._clock()
             announced = b.payment_announced(order_id, now)
             return b.payment_unconfirmed(order_id, now, self._unconfirmed_after) or announced
 
+        try:
+            report = self._provider.report(attempt)
+        except PaymentProviderError:
+            self._record(booking, told)
+            raise
+        if isinstance(report, Charged):
+            return self._record(booking, lambda b: b.apply_report(order_id, report, self._clock()))
         self._record(booking, told)
         raise NotChargedYetError(payment_id)
 
@@ -131,34 +137,35 @@ class ConfirmPayment:
         Raises PaymentProviderError when the provider cannot answer.
         """
         booking = self._repository.get(booking_id)
-        attempt = self._open_attempt(booking)
-        return booking if attempt is None else self._settle(booking, attempt.order_id)
+        attempt = booking.open_attempt
+        if attempt is None or not self._holds(attempt):
+            return booking
+        return self._settle(booking, attempt.order_id)
 
     def refresh(self, booking_id: BookingId) -> Booking:
-        """As reread, for the booking page's poll: at most one provider read per order and
-        interval, and a provider out of reach leaves the booking as stored, for the page to ask
-        again. The provider's notification remains the main path."""
+        """For the booking page's poll: reads the awaited orders (Booking.awaited_attempts),
+        each at most once per interval. A provider out of reach leaves the booking as stored,
+        for the page to ask again. The provider's notification remains the main path."""
         booking = self._repository.get(booking_id)
-        attempt = self._open_attempt(booking)
-        if attempt is None or not self._rechecks.admit(attempt.order_id):
-            return booking
         try:
-            return self._settle(booking, attempt.order_id)
+            for attempt in booking.awaited_attempts:
+                if self._holds(attempt) and self._rechecks.admit(attempt.order_id):
+                    booking = self._settle(booking, attempt.order_id)
         except PaymentProviderError:
             log.warning("could not re-check the payment of booking %s", booking_id, exc_info=True)
-            return booking
+        return booking
 
     def reconcile(self, booking_id: BookingId) -> Booking:
         """For the sweep: read an order nobody told us about for a while, the booking's
-        awaited one (Booking.awaited_attempt): an open checkout, or an order the provider told
-        was paid whose charge has not shown.
+        awaited one unseen longest (Booking.awaited_attempt): an open checkout, or an order the
+        provider told was paid whose charge has not shown.
 
         An open one unpaid past its checkout's lifetime is closed as expired. One the read
         leaves awaited, or one the provider could not be asked about, is marked as looked at,
         so later runs take the others first. An order the provider does not know is flagged for
-        a human, and so is one it told was paid while the read has disagreed for
-        `unconfirmed_after`. Raises PaymentProviderError, once the mark is stored, when the
-        provider failed.
+        a human, and so is one it told was paid `unconfirmed_after` ago or earlier, while the
+        read does not show the charge or fails. Raises PaymentProviderError, once the mark is
+        stored, when the provider failed.
         """
         booking = self._repository.get(booking_id)
         attempt = booking.awaited_attempt
@@ -170,7 +177,10 @@ class ConfirmPayment:
         order_id = attempt.order_id
 
         def looked_at(b: Booking) -> bool:
-            return b.looked_at_payment(order_id, self._clock())
+            now = self._clock()
+            flagged = b.payment_unconfirmed(order_id, now, self._unconfirmed_after)
+            # Looked at every time, or the order would stay first in the queue.
+            return b.looked_at_payment(order_id, now) or flagged
 
         if not self._holds(attempt):
             return self._record(booking, looked_at)
@@ -183,17 +193,10 @@ class ConfirmPayment:
             raise
 
         def record(b: Booking) -> bool:
-            now = self._clock()
-            applied = b.apply_report(order_id, report, now)
-            flagged = b.payment_unconfirmed(order_id, now, self._unconfirmed_after)
-            # Looked at every time, or the order would stay first in the queue.
-            return b.looked_at_payment(order_id, now) or applied or flagged
+            applied = b.apply_report(order_id, report, self._clock())
+            return looked_at(b) or applied
 
         return self._record(booking, record)
-
-    def _open_attempt(self, booking: Booking) -> PaymentAttempt | None:
-        attempt = booking.open_attempt
-        return attempt if attempt and self._holds(attempt) else None
 
     def _holds(self, attempt: PaymentAttempt) -> bool:
         """Only the provider that holds an order may settle it."""

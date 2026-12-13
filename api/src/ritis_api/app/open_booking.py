@@ -147,14 +147,17 @@ class OpenBooking:
             # Paid by transfer: there is no checkout to open, now or later.
             return booking
         attempt = booking.open_attempt
-        if attempt is not None and attempt.outlived(self._clock()):
+        if (
+            attempt is not None
+            and attempt.outlived(self._clock())
+            and not booking.told_paid_unconfirmed
+        ):
             # Past its lifetime the checkout takes no payment, but one made just before may not
-            # be told yet: ask, so the customer is not asked to pay twice. One the provider told
-            # was paid stays open until its charge shows, and its checkout is handed out again
-            # rather than a new one. A provider that cannot answer fails the request rather than
-            # guess.
+            # be told yet: ask, so the customer is not asked to pay twice. A provider that
+            # cannot answer fails the request rather than guess.
             booking = self._confirm_payment.reread(booking.id)
-        if booking.open_checkout_url is not None:
+        if booking.open_checkout_url is not None or booking.told_paid_unconfirmed:
+            # Told paid, the booking waits for that charge: there is nothing to hand out.
             return booking
         attempt = booking.current_attempt
         if (

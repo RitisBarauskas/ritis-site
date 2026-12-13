@@ -105,14 +105,14 @@ MUTATIONS = [
     ),
     M(
         "domain/booking.py",
-        "self.status is BookingStatus.AWAITING_PAYMENT and attempt is self.current_attempt",
-        "attempt is self.current_attempt",
+        "self.status is BookingStatus.AWAITING_PAYMENT and awaits_only_this",
+        "awaits_only_this",
         "test_a_failure_while_flagged_keeps_the_flag",
     ),
     M(
         "domain/booking.py",
-        " and attempt is self.current_attempt:",
-        ":",
+        "attempt is self.current_attempt and not self.told_paid_unconfirmed",
+        "not self.told_paid_unconfirmed",
         "test_an_old_attempt_failing_leaves_the_open_one_alone",
     ),
     M(
@@ -149,8 +149,8 @@ MUTATIONS = [
     ),
     M(
         "app/confirm_payment.py",
-        "if attempt is None or not self._rechecks.admit(attempt.order_id):",
-        "if attempt is None:",
+        "if self._holds(attempt) and self._rechecks.admit(attempt.order_id):",
+        "if self._holds(attempt):",
         "test_asks_the_provider_at_most_once_per_interval",
     ),
     M(
@@ -192,8 +192,8 @@ MUTATIONS = [
     # Opening bookings.
     M(
         "app/open_booking.py",
-        "if booking.open_checkout_url is not None:",
-        "if False:",
+        "if booking.open_checkout_url is not None or booking.told_paid_unconfirmed:",
+        "if booking.told_paid_unconfirmed:",
         "test_a_repeated_request_returns_the_same_checkout",
     ),
     M(
@@ -472,8 +472,8 @@ MUTATIONS = [
     # A repeated request never hands out a dead order; no answer of the API is cached.
     M(
         "app/open_booking.py",
-        "if attempt is not None and attempt.outlived(self._clock()):",
-        "if False:",
+        "            and attempt.outlived(self._clock())\n",
+        "            and False\n",
         "test_a_repeat_after_the_checkout_lifetime_asks_the_provider_first",
     ),
     M(
@@ -700,8 +700,8 @@ MUTATIONS = [
     ),
     M(
         "app/confirm_payment.py",
-        "return booking if attempt is None else self._settle(booking, attempt.order_id)",
-        "return booking if attempt is None or not self._rechecks.admit(attempt.order_id) else self._settle(booking, attempt.order_id)",
+        "            return booking\n        return self._settle(booking, attempt.order_id)\n",
+        "            return booking\n        if not self._rechecks.admit(attempt.order_id):\n            return booking\n        return self._settle(booking, attempt.order_id)\n",
         "test_a_poll_just_before_does_not_let_a_repeat_hand_out_an_outlived_checkout",
     ),
     M(
@@ -779,6 +779,12 @@ MUTATIONS = [
         "        if not self._holds(attempt):\n            return self._record(booking, looked_at)\n",
         "",
         "test_an_order_of_another_provider_is_only_put_back_in_the_queue",
+    ),
+    M(
+        "app/confirm_payment.py",
+        "        if not self._holds(attempt):\n            return self._record(booking, looked_at)\n",
+        "        if not self._holds(attempt):\n            return self._record(booking, lambda b: b.looked_at_payment(order_id, self._clock()))\n",
+        "test_an_order_of_another_provider_told_paid_is_flagged_without_being_read",
     ),
     M(
         "app/sweep.py",
@@ -1094,8 +1100,8 @@ MUTATIONS = [
     ),
     M(
         "app/confirm_payment.py",
-        "return b.looked_at_payment(order_id, now) or applied or flagged",
-        "return applied or flagged",
+        "return b.looked_at_payment(order_id, now) or flagged",
+        "return flagged",
         "test_a_checkout_still_taking_payments_is_read_again_only_as_long_later",
     ),
     M(
@@ -1428,13 +1434,7 @@ MUTATIONS = [
         "domain/booking.py",
         "        told_paid = attempt.announced_paid_at is not None\n",
         "        told_paid = False\n",
-        "test_an_expiry_decided_before_a_paid_notice_was_stored_is_not_applied_after_it",
-    ),
-    M(
-        "domain/booking.py",
-        "        told_paid = attempt.announced_paid_at is not None\n",
-        "        told_paid = False\n",
-        "test_an_order_told_paid_is_not_closed_by_a_read_that_says_declined",
+        "test_neither_a_failed_read_nor_the_clock_closes_it",
     ),
     M(
         "domain/booking.py",
@@ -1549,8 +1549,8 @@ MUTATIONS = [
     ),
     M(
         "domain/booking.py",
-        "return min(self._awaited(), key=_last_seen, default=None)",
-        "return max(self._awaited(), key=_last_seen, default=None)",
+        "return sorted(awaited, key=_last_seen)",
+        "return sorted(awaited, key=_last_seen, reverse=True)",
         "test_of_two_awaited_orders_the_one_unseen_longest_is_read_first",
     ),
     M(
@@ -1573,15 +1573,112 @@ MUTATIONS = [
     ),
     M(
         "app/confirm_payment.py",
-        "            applied = b.apply_report(order_id, report, now)\n            flagged = b.payment_unconfirmed(order_id, now, self._unconfirmed_after)\n",
-        "            flagged = b.payment_unconfirmed(order_id, now, self._unconfirmed_after)\n            applied = b.apply_report(order_id, report, now)\n",
+        "            applied = b.apply_report(order_id, report, self._clock())\n            return looked_at(b) or applied\n",
+        "            looked = looked_at(b)\n            return b.apply_report(order_id, report, self._clock()) or looked\n",
         "test_a_charge_read_past_the_lag_is_the_payment_not_a_flag",
     ),
     M(
         "app/confirm_payment.py",
-        "        report = self._provider.report(attempt)\n        if isinstance(report, Charged):\n            return self._record(",
-        "        report = self._provider.report(attempt)\n        if False:\n            return self._record(",
+        "        if isinstance(report, Charged):\n            return self._record(",
+        "        if False:\n            return self._record(",
         "test_a_charge_read_past_the_lag_is_the_payment_not_a_flag",
+    ),
+    # An order told paid asks for no second payment, whichever came first, the telling or its end.
+    M(
+        "domain/booking.py",
+        "return attempt.checkout_url if attempt and not self.told_paid_unconfirmed else None",
+        "return attempt.checkout_url if attempt else None",
+        "test_its_checkout_is_not_handed_out_while_its_charge_is_awaited",
+    ),
+    M(
+        "domain/booking.py",
+        "return any(a.told_paid_unconfirmed for a in self.attempts)",
+        "return any(a.told_paid_unconfirmed for a in self.attempts[-1:])",
+        "test_told_of_an_older_order_once_the_newer_one_lapsed",
+    ),
+    M(
+        "domain/booking.py",
+        "            and not self.told_paid_unconfirmed\n",
+        "",
+        "test_told_of_an_older_order_once_the_newer_one_lapsed",
+    ),
+    M(
+        "domain/booking.py",
+        "        if attempt.status in _UNPAID_ATTEMPT:\n            attempt.status = AttemptStatus.PENDING\n",
+        "",
+        "test_told_after_it_was_closed_it_is_awaited_again_as_if_told_before",
+    ),
+    M(
+        "domain/booking.py",
+        "        if self.status in _UNPAID:\n            self.status = BookingStatus.AWAITING_PAYMENT\n",
+        "",
+        "test_told_after_it_was_closed_it_is_awaited_again_as_if_told_before",
+    ),
+    M(
+        "domain/booking.py",
+        "        if self.status in _UNPAID:\n",
+        "        if True:\n",
+        "test_told_of_an_order_a_paid_or_flagged_booking_stays_as_it_is",
+    ),
+    M(
+        "domain/booking.py",
+        "_UNPAID = frozenset({BookingStatus.DECLINED, BookingStatus.EXPIRED})",
+        "_UNPAID = frozenset({BookingStatus.EXPIRED})",
+        "test_told_after_it_was_closed_it_is_awaited_again_as_if_told_before",
+    ),
+    M(
+        "domain/booking.py",
+        "_UNPAID_ATTEMPT = frozenset({AttemptStatus.DECLINED, AttemptStatus.EXPIRED})",
+        "_UNPAID_ATTEMPT = frozenset({AttemptStatus.EXPIRED})",
+        "test_told_after_it_was_closed_it_is_awaited_again_as_if_told_before",
+    ),
+    M(
+        "domain/booking.py",
+        "attempt is self.current_attempt and not self.told_paid_unconfirmed",
+        "attempt is self.current_attempt",
+        "test_told_of_an_older_order_no_newer_one_is_to_be_paid",
+    ),
+    M(
+        "app/open_booking.py",
+        "if booking.open_checkout_url is not None or booking.told_paid_unconfirmed:",
+        "if booking.open_checkout_url is not None:",
+        "test_an_older_order_told_paid_takes_the_newer_checkout_away",
+    ),
+    M(
+        "app/open_booking.py",
+        "            and not booking.told_paid_unconfirmed\n        ):\n",
+        "        ):\n",
+        "test_an_order_told_paid_after_it_expired_is_not_paid_again",
+    ),
+    M(
+        "app/confirm_payment.py",
+        "            self._record(booking, told)\n            raise\n",
+        "            raise\n",
+        "test_an_order_told_paid_is_remembered_when_it_cannot_be_read",
+    ),
+    M(
+        "app/confirm_payment.py",
+        "            self._record(booking, told)\n            raise\n",
+        "            self._record(booking, lambda b: b.payment_announced(order_id, self._clock()))\n            raise\n",
+        "test_an_order_told_paid_that_cannot_be_read_is_flagged_once_after_the_lag[notice]",
+    ),
+    M(
+        "app/confirm_payment.py",
+        "            self._record(booking, looked_at)\n            raise",
+        "            self._record(booking, lambda b: b.looked_at_payment(order_id, self._clock()))\n            raise",
+        "test_an_order_told_paid_that_cannot_be_read_is_flagged_once_after_the_lag[sweep]",
+    ),
+    M(
+        "app/confirm_payment.py",
+        "for attempt in booking.awaited_attempts:",
+        "for attempt in filter(None, [booking.open_attempt]):",
+        "test_the_page_reads_an_older_order_told_paid_until_its_charge_shows",
+    ),
+    M(
+        "app/confirm_payment.py",
+        "for attempt in booking.awaited_attempts:",
+        "for attempt in booking.awaited_attempts[:1]:",
+        "test_the_page_reads_every_awaited_order",
     ),
 ]
 

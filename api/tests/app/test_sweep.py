@@ -337,6 +337,28 @@ def test_an_order_of_another_provider_is_only_put_back_in_the_queue(
     assert repository.get(booking.id).payment_open_as_of == clock()
 
 
+def test_an_order_of_another_provider_told_paid_is_flagged_without_being_read(
+    repository: InMemoryBookingRepository,
+    provider: FakeProvider,
+    notifier: RecordingNotifier,
+    clock: Clock,
+) -> None:
+    # Told paid before the provider was changed: no one reads it now, and only a human can.
+    other = OtherProvider()
+    confirm_other = make_confirm_payment(repository, other, notifier, clock)
+    booking = make_open_booking(repository, other, clock, confirm_other).start(start_command())
+    with pytest.raises(NotChargedYetError):
+        confirm_other.paid(payment_of(booking))
+    confirm = make_confirm_payment(repository, provider, notifier, clock)
+
+    clock.advance(UNCONFIRMED.total_seconds())
+    confirm.reconcile(booking.id)
+    confirm.reconcile(booking.id)
+
+    assert provider.report_calls == 0
+    assert len(notifier.review) == 1
+
+
 class OtherProvider(FakeProvider):
     name = "other"
 

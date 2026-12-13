@@ -362,6 +362,24 @@ test.describe('страница брони', () => {
     expect(await again).toBe(false);
   });
 
+  test('об оплате сообщили, а списания не видно: второй раз платить не просит', async ({ page }) => {
+    await page.clock.install();
+    // No checkout and no retry: the API gives nothing to pay until the charge shows.
+    const calls = await statusSequence(page, [answer('awaiting_payment')]);
+    await page.goto(`/booking/?id=${ID}`);
+
+    await expect(page.locator('#booking-title')).toHaveText('Проверяем оплату…');
+    for (let asked = 1; asked < 20; asked++) {
+      await expect.poll(calls).toBe(asked);
+      await page.clock.runFor(3000);
+    }
+
+    await expect(page.locator('#booking-title')).toHaveText('Оплата пока не подтвердилась');
+    await expect(page.locator('#booking-text')).toContainText('ещё раз платить не нужно');
+    await expect(page.locator('#booking-resume')).toBeHidden();
+    await expect(page.locator('#booking-retry')).toBeHidden();
+  });
+
   test('временный сбой связи не останавливает опрос', async ({ page }) => {
     await page.clock.install();
     const calls = await statusSequence(page, [(route) => route.abort(), answer('paid')]);

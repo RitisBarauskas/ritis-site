@@ -135,6 +135,7 @@ const MUTATIONS = [
   M(PAGE, 'attempt <= this.poll.attempts', 'attempt < this.poll.attempts', 'опрос не бесконечный'),
   M(PAGE, "booking.status === 'awaiting_payment' && !booking.can_retry_payment;", "booking.status === 'awaiting_payment';", 'оплату не удалось открыть: страница не ждёт впустую'),
   M(PAGE, 'this.show(this.text.stillWaiting, { resume: waiting.checkout_url });', 'this.show(this.text.stillWaiting);', 'опрос не бесконечный'),
+  M(PAGE, 'else this.show(this.text.paymentNotSeen);', 'else this.show(this.text.stillWaiting);', 'об оплате сообщили, а списания не видно'),
   M(PAGE, "if (failure === 'not_found') return;", 'return;', 'временный сбой связи не останавливает опрос'),
   M(PAGE, "if (failure === 'not_found') return;", 'if (false) return;', 'бронь, которой нет у API: больше не спрашивает'),
   M(PAGE, 'retry: booking.can_retry_payment,', 'retry: true,', 'оплачено'),

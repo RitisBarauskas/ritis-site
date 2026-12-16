@@ -60,7 +60,7 @@ test.describe('оплата из окна брони', () => {
     });
     await openDialog(page, 'launch');
 
-    await expect(page.locator('#pay')).toContainText('К оплате: 50 000 ₽ или 500 €');
+    await expect(page.locator('#pay')).toContainText('К оплате: 500 € (50 000 ₽)');
     await expect(page.locator('#book [data-pay-in]')).toHaveText(['Российской картой — 50 000 ₽ →', 'Зарубежной картой — 500 € →']);
     await fillForm(page);
     await agree(page);

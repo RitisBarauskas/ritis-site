@@ -314,13 +314,27 @@ test.describe('страница', () => {
     ka: [`600${NBSP}₾`, `6${NBSP}000${NBSP}₾-დან`, `1${NBSP}500${NBSP}₾`, `3${NBSP}000${NBSP}₾-დან${NBSP}თვეში`],
     en: ['€200', 'from €2,000', '€500', 'from €1,000/month'],
   };
+  // In brackets, what a card of a Russian bank pays: only where roubles are taken.
+  const ALSO: Record<string, string[]> = {
+    ru: [`(20${NBSP}000${NBSP}₽)`, `(200${NBSP}000${NBSP}₽)`, `(50${NBSP}000${NBSP}₽)`, `(100${NBSP}000${NBSP}₽)`],
+    ka: [],
+    en: [],
+  };
   for (const [locale, expected] of Object.entries(PRICES)) {
     test(`[${locale}] цены из каталога, в записи этого языка`, async ({ page }) => {
       await page.goto(HOMES[locale]);
 
       expect(await page.locator('#help .price b').allTextContents()).toEqual(expected);
+      expect(await page.locator('#help .price .also').allTextContents()).toEqual(ALSO[locale]);
     });
   }
+
+  test('и в тексте цена в евро, а в скобках в рублях', async ({ page }) => {
+    await page.goto('/');
+
+    await expect(page.locator('#help .note')).toContainText('с технического старта за 200 € (20 000 ₽).');
+    expect(await page.locator('#faq').textContent()).toContain(`Технический старт стоит 200${NBSP}€ (20${NBSP}000${NBSP}₽), подготовка к запуску 500${NBSP}€ (50${NBSP}000${NBSP}₽).`);
+  });
 });
 
 test.describe('тема', () => {
@@ -475,13 +489,13 @@ test.describe('окно брони', () => {
   // Packages are booked as the technical start that opens them; launch preparation has its own price.
   // A card of a Russian bank pays in roubles, any other in euros.
   const charges: Array<[string, string, string, string]> = [
-    ['start', '20 000 ₽', '200 €', 'К оплате: 20 000 ₽ или 200 € — созвон по задаче, а через 5 рабочих дней после него — репозиторий под неё.'],
-    ['launch', '50 000 ₽', '500 €', 'К оплате: 50 000 ₽ или 500 € — исправления пулл-реквестами в вашем репозитории.'],
-    ['foundation', '20 000 ₽', '200 €', 'К оплате сейчас: 20 000 ₽ или 200 € — технический старт, первый этап. Сумма засчитается в «Фундамент», если вы его закажете.'],
-    ['subscription', '20 000 ₽', '200 €', 'К оплате сейчас: 20 000 ₽ или 200 € — технический старт, первый этап. Сумма засчитается в первый месяц разработки по подписке, если вы её закажете.'],
+    ['start', '20 000 ₽', '200 €', 'К оплате: 200 € (20 000 ₽) — созвон по задаче, а через 5 рабочих дней после него — репозиторий под неё.'],
+    ['launch', '50 000 ₽', '500 €', 'К оплате: 500 € (50 000 ₽) — исправления пулл-реквестами в вашем репозитории.'],
+    ['foundation', '20 000 ₽', '200 €', 'К оплате сейчас: 200 € (20 000 ₽) — технический старт, первый этап. Сумма засчитается в «Фундамент», если вы его закажете.'],
+    ['subscription', '20 000 ₽', '200 €', 'К оплате сейчас: 200 € (20 000 ₽) — технический старт, первый этап. Сумма засчитается в первый месяц разработки по подписке, если вы её закажете.'],
   ];
   for (const [format, roubles, euros, text] of charges) {
-    test(`формат ${format}: к оплате ${roubles} или ${euros} и за что`, async ({ page }) => {
+    test(`формат ${format}: к оплате ${euros} (${roubles}) и за что`, async ({ page }) => {
       await page.goto('/');
 
       await page.locator(`main [data-book="${format}"]`).first().click();

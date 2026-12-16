@@ -66,11 +66,13 @@ export function formatMoney(locale: Locale, amountMinor: number, currency: strin
 }
 
 /** What booking a format charges: its own price, or the price of the format it starts with. */
-function bookedAt(locale: Locale, format: PaidFormat, currency?: string): string {
+function booked(format: PaidFormat): Minor | undefined {
   const own = formats[format];
-  const priced = own.starts_with ? formats[own.starts_with as PaidFormat] : own;
-  return money(locale, priced?.price_minor, `${format} booking`, currency);
+  return (own.starts_with ? formats[own.starts_with as PaidFormat] : own)?.price_minor;
 }
+
+const bookedAt = (locale: Locale, format: PaidFormat, currency?: string): string =>
+  money(locale, booked(format), `${format} booking`, currency);
 
 function from(locale: Locale, format: PaidFormat): string {
   const { from_minor: amount, per } = formats[format];
@@ -80,21 +82,40 @@ function from(locale: Locale, format: PaidFormat): string {
 
 export type Prices = Record<PaidFormat, string>;
 
-/** Prices as the offers show them. */
-export const pricesIn = (locale: Locale): Prices => ({
-  start: bookedAt(locale, 'start'),
-  launch: bookedAt(locale, 'launch'),
-  foundation: from(locale, 'foundation'),
-  subscription: from(locale, 'subscription'),
+const each = (price: (format: PaidFormat) => string): Prices => ({
+  start: price('start'),
+  launch: price('launch'),
+  foundation: price('foundation'),
+  subscription: price('subscription'),
 });
 
-/** What the booking dialog charges now for each paid format, in the language's own currency or another it takes. */
-export const bookingPricesIn = (locale: Locale, currency?: string): Prices => ({
-  start: bookedAt(locale, 'start', currency),
-  launch: bookedAt(locale, 'launch', currency),
-  foundation: bookedAt(locale, 'foundation', currency),
-  subscription: bookedAt(locale, 'subscription', currency),
-});
+/** The other currencies the language sells in, in brackets: «(20 000 ₽)». Empty where there is none. */
+function inBrackets(locale: Locale, format: PaidFormat, prices: Minor | undefined): string {
+  const others = currenciesOf(locale).slice(1).map((currency) => money(locale, prices, format, currency));
+  return others.length ? `(${others.join(', ')})` : '';
+}
+
+/** Prices as the offer states them (6.1): in the language's own currency. */
+export const pricesIn = (locale: Locale): Prices =>
+  each((format) => (formats[format].from_minor ? from(locale, format) : bookedAt(locale, format)));
+
+/** The same prices in the other currencies: beside the first, smaller. */
+export const alsoPricesIn = (locale: Locale): Prices =>
+  each((format) => inBrackets(locale, format, formats[format].from_minor ?? booked(format)));
+
+/** Both, for a sentence: «200 € (20 000 ₽)». */
+export function shownPricesIn(locale: Locale): Prices {
+  const [own, also] = [pricesIn(locale), alsoPricesIn(locale)];
+  return each((format) => `${own[format]} ${also[format]}`.trimEnd());
+}
+
+/** What the booking dialog charges now for each paid format: by one button, in its currency. */
+export const bookingPricesIn = (locale: Locale, currency: string): Prices =>
+  each((format) => bookedAt(locale, format, currency));
+
+/** The same before a button is chosen: «200 € (20 000 ₽)». */
+export const shownBookingPricesIn = (locale: Locale): Prices =>
+  each((format) => `${bookedAt(locale, format)} ${inBrackets(locale, format, booked(format))}`.trimEnd());
 
 const MONTHS: Record<Locale, string[]> = {
   ru: ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'],

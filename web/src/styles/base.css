@@ -45,4 +45,8 @@ textarea{min-height:92px;resize:vertical}
   body{font-size:18px}
   html{scroll-padding-bottom:90px} /* the booking bar */
 }
+/* Neither bar stays (Header.astro, Base.astro). */
+@media (max-height:420px){
+  html{scroll-padding-block:12px}
+}
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}

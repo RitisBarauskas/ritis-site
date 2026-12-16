@@ -149,6 +149,27 @@ test.describe('страница', () => {
     });
   }
 
+  test('фото не растёт вместе с текстом: слова остаются на стене', async ({ page }) => {
+    await page.setViewportSize({ width: 1181, height: 900 });
+    await page.goto('/');
+    const height = (selector: string) => page.locator(selector).evaluate((el) => Math.round(el.getBoundingClientRect().height));
+    const usual = await height('.hero img');
+
+    await page.addStyleTag({ content: '.hero .lead{line-height:3!important}' });
+
+    expect(await height('.hero')).toBeGreaterThan(usual + 40);
+    expect(await height('.hero img')).toBe(usual);
+  });
+
+  test('на низком экране панели не закрывают текст', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 400 });
+    await page.goto('/#help');
+
+    await expect(page.locator('#help h2')).toBeInViewport();
+    await expect(page.locator('header.nav')).not.toBeInViewport();
+    await expect(page.locator('.mbar')).not.toBeInViewport();
+  });
+
   test('цена читается вслух после названия того, за что она', async ({ page }) => {
     await page.goto('/');
 
@@ -221,6 +242,10 @@ test.describe('тема', () => {
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
     await page.getByRole('button', { name: 'Сменить тему' }).click();
 
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    // The system goes round once: what was chosen on this visit stays.
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.emulateMedia({ colorScheme: 'dark' });
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
     expect(errors).toEqual([]);
   });

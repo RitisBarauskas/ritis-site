@@ -36,11 +36,12 @@ const alternate = (l: Locale) => new URL(localized(l, path), Astro.site).href;
 <script is:inline>
   (() => {
     const system = matchMedia('(prefers-color-scheme: dark)');
+    const root = document.documentElement;
     const follow = () => {
-      let theme = null;
-      try { theme = localStorage.getItem('ritis-theme'); } catch (_) {}
+      let theme = root.dataset.chosen; // on this visit (Header.astro): storage may be shut
+      try { theme ??= localStorage.getItem('ritis-theme'); } catch (_) {}
       if (theme !== 'light' && theme !== 'dark') theme = system.matches ? 'dark' : 'light';
-      document.documentElement.dataset.theme = theme;
+      root.dataset.theme = theme;
     };
     follow();
     system.addEventListener('change', follow);

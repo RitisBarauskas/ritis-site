@@ -174,10 +174,14 @@ const MUTATIONS = [
   M('src/site.config.ts', 'en: { amount: (n, sign) => `${sign}${n}`,', 'en: { amount: (n, sign) => `${n} ${sign}`,', '[en] цены из каталога'),
   M('src/site.config.ts', 'currency = catalog.currency[locale]): string {', 'currency = catalog.currency.ru): string {', '[ka] цены из каталога'),
   M('src/legal/index.ts', 'en: { Offer: EnOffer, Refund: EnRefund, Privacy: EnPrivacy, Details: EnDetails },', 'en: ru,', 'страницы [en] /en/offer/: объявляет свой язык'),
+  M(BASE, 'let theme = root.dataset.chosen;', 'let theme;', 'с закрытым хранилищем тема'),
+  M(BASE, '  .mbar{position:static}', '', 'на низком экране панели'),
+  M(HEADER, '  .nav{position:static}', '', 'на низком экране панели'),
+  M('src/sections/Hero.astro', 'height:min(100%,var(--tall))', 'height:100%', 'фото не растёт вместе с текстом'),
   M(BASE, "system.addEventListener('change', follow);", '', 'система сменила тему при открытой'),
   M(BASE, "if (theme !== 'light' && theme !== 'dark') theme = system.matches ? 'dark' : 'light';", "theme ??= 'dark';", 'тема без выбора — как в системе: light'),
-  M(BASE, "try { theme = localStorage.getItem('ritis-theme'); } catch (_) {}", "try { theme = localStorage.getItem('ritis-theme'); } catch (_) { theme = 'light'; }", 'с закрытым хранилищем тема'),
-  M(BASE, "theme = localStorage.getItem('ritis-theme');", '', 'сохранённая тёмная тема сильнее светлой системы'),
+  M(BASE, "try { theme ??= localStorage.getItem('ritis-theme'); } catch (_) {}", "try { theme ??= localStorage.getItem('ritis-theme'); } catch (_) { theme = 'light'; }", 'с закрытым хранилищем тема'),
+  M(BASE, "theme ??= localStorage.getItem('ritis-theme');", '', 'сохранённая тёмная тема сильнее светлой системы'),
   // Hosting: the pages' «no-cache» stays off the API, whose own header is «no-store».
   M('../firebase.json', '"regex": "^/(?:[^a.][^.]*|a(?:[^p.][^.]*)?|ap(?:[^i.][^.]*)?|api(?:[^/.][^.]*)?)?$",', '"regex": "^[^.]*$",', 'правило «no-cache» для страниц'),
   // Proves the broken-script path: this one must not count as caught.

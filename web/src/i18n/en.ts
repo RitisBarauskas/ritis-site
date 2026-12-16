@@ -242,7 +242,7 @@ Don’t discuss style, types or names. If a point is fine, say so. Don’t make 
       { q: 'Do I need to understand programming?', a: () => 'No. With founders I speak the language of business: money, deadlines, risks. With developers, the language of code.' },
       { q: 'What should I prepare for the call?', a: () => 'Describe the task briefly and send everything you have: a link to the repository, mock-ups, documents. The more you send in advance, the more precise the result.' },
       { q: 'In what language?', a: () => 'In Russian or in broken English.' },
-      { q: 'How do I pay?', a: ({ prices }: FaqContext) => `When you book, in euros by bank card: the technical start is ${prices.start}, launch preparation is ${prices.launch}. Packages begin with the technical start; its price counts towards the package if you order it.` },
+      { q: 'How do I pay?', a: ({ prices }: FaqContext) => `When you book, in euros by bank card: the technical start is ${prices.start}, launch preparation is ${prices.launch}. The Foundation and the subscription begin with the technical start; its price counts towards the package if you order it.` },
       { q: 'What if I change my mind?', a: ({ refund }: FaqContext) => `Until the result is delivered, you can withdraw at any time. How much comes back depends on what has already been done for the order. It is all set out in the <a href="${refund}">refund terms</a>.` },
     ],
   },

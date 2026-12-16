@@ -39,7 +39,7 @@ const path = withoutLocale(Astro.url.pathname);
   const root = document.documentElement;
   byId('theme', HTMLButtonElement).addEventListener('click', () => {
     const next = root.dataset.theme === 'dark' ? 'light' : 'dark';
-    root.dataset.theme = next;
+    root.dataset.theme = root.dataset.chosen = next;
     try {
       localStorage.setItem('ritis-theme', next);
     } catch {

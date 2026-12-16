@@ -62,7 +62,7 @@ const MUTATIONS = [
   // The booking dialog.
   M(DIALOG, 'if (payload !== this.payload) {', 'if (true) {', 'сбой платёжного сервиса: понятное сообщение и повтор'),
   M(DIALOG, 'if (payload !== this.payload) {', "if (this.key === '') {", 'исправленная после сбоя анкета'),
-  M(DIALOG, 'if (box) box.required = !isFree();', 'if (box) box.required = false;', 'без согласия с офертой'),
+  M(DIALOG, 'id="consent" required>', 'id="consent">', 'без согласия с офертой'),
   M(DIALOG, 'start_immediately: startNow.checked,', 'start_immediately: false,', 'анкета уходит в API и ведёт на страницу оплаты'),
   M(DIALOG, 'language: locale,', "language: 'ru',", 'бронь на английском без открытой оплаты'),
   M(DIALOG, 'tabindex="-1" autocomplete="off"', 'autocomplete="off"', 'ловушка для ботов'),
@@ -76,10 +76,10 @@ const MUTATIONS = [
   // What the booking is charged in and where its receipt goes.
   M(DIALOG, 'requestFrom(new FormData(form), submit.value)', "requestFrom(new FormData(form), 'EUR')", 'российская карта платит в рублях'),
   M(DIALOG, "email: byTransfer ? null : field('email'),", 'email: null,', 'анкета уходит в API и ведёт на страницу оплаты'),
-  M(DIALOG, 'if (box) box.required = !isFree();', "if (box) box.required = box.name !== 'email' && !isFree();", 'без почты для платёжного сервиса'),
-  M(DIALOG, '{!byTransfer && <label class="paid-only">{t.email}', '{<label class="paid-only">{t.email}', 'окно не спрашивает почту'),
-  M(DIALOG, "if (event.key === 'Enter' && event.target instanceof HTMLInputElement && payButtons.length > 1 && !isFree()) {", 'if (false) {', 'Enter в поле не выбирает'),
-  M(DIALOG, 'payButtons.length > 1 && !isFree()) {', '!isFree()) {', 'Enter в поле отправляет анкету'),
+  M(DIALOG, 'id="email" required ', 'id="email" ', 'без почты для платёжного сервиса'),
+  M(DIALOG, '{!byTransfer && <label>{t.email}', '{<label>{t.email}', 'окно не спрашивает почту'),
+  M(DIALOG, "if (event.key === 'Enter' && event.target instanceof HTMLInputElement && payButtons.length > 1) {", 'if (false) {', 'Enter в поле не выбирает'),
+  M(DIALOG, ' && payButtons.length > 1) {', ') {', 'Enter в поле отправляет анкету'),
   M('src/scripts/booking-api.ts', "typeof view.amount_minor === 'number' &&", '', 'API ответил без суммы'),
   M('src/scripts/booking-api.ts', "typeof view.currency === 'string' &&", '', 'API ответил без валюты'),
   M('src/scripts/booking-api.ts', "(view.transfer_by === null || typeof view.transfer_by === 'string') &&", '', 'API ответил без срока перевода'),
@@ -152,7 +152,7 @@ const MUTATIONS = [
   M('src/pages/[...locale]/booking/index.astro', 'if (event.persisted) window.location.reload();', 'if (false) window.location.reload();', 'возврат со страницы оплаты кнопкой «Назад» страница брони'),
   // Shared pieces the booking flow relies on.
   M('src/styles/base.css', '[hidden]{display:none!important}', '', 'оплата на проверке'),
-  M('src/sections/Offers.astro', '{t.paymentMethods.map((method) => <span>{method}</span>)}<em>', '<span>Visa</span><span>Mastercard</span><em>', 'обещает только те способы оплаты'),
+  M('src/sections/Offers.astro', '{t.paymentNote}', '{t.paymentNote} Visa, Mastercard', 'обещает только те способы оплаты'),
   M('src/components/Header.astro', '<a href={`${home}#help`}>', '<a href="#help">', 'шапка ведёт на разделы главной'),
   // Languages: each page speaks its own, and links keep to it.
   M(LOCALES, "locale === DEFAULT_LOCALE ? path : `/${locale}${path}`;", 'path;', 'внутренние ссылки ведут на существующие страницы'),
@@ -160,8 +160,8 @@ const MUTATIONS = [
   M(HEADER, 'link.href = link.pathname + window.location.search + window.location.hash;', 'link.href = link.pathname;', 'переключатель языка ведёт на ту же страницу'),
   M(HEADER, "for (const a of document.querySelectorAll('[data-lang-switch]')) a.href = a.pathname + location.search + location.hash;", '', 'переключатель языка сохраняет параметры, даже пока скрипты'),
   M(HEADER, "aria-current={l === locale ? 'page' : undefined}", 'aria-current={undefined}', 'переключатель языка отмечает текущий язык'),
-  M(HEADER, '.langs{display:flex;gap:2px;', '.langs{display:flex;flex-direction:column;gap:2px;', 'шапка на ширине'),
-  M(BASE, '<html lang={locale} data-theme="dark">', '<html lang="ru" data-theme="dark">', 'страницы [en] /en/: объявляет свой язык'),
+  M(HEADER, '.langs{display:flex;', '.langs{display:flex;flex-direction:column;', 'шапка на ширине'),
+  M(BASE, '<html lang={locale}>', '<html lang="ru">', 'страницы [en] /en/: объявляет свой язык'),
   M(BASE, "window.ritisEarlyBooking = trigger.getAttribute('data-book') || 'start';", '', 'кнопка брони, нажатая до загрузки скриптов'),
   M(DIALOG, 'if (window.ritisEarlyBooking) openFor(window.ritisEarlyBooking);', '', 'кнопка брони, нажатая до загрузки скриптов'),
   M(BASE, 'hreflang={l} href={alternate(l)}', 'hreflang={l} href={alternate(DEFAULT_LOCALE)}', 'каждая страница называет поисковикам себя'),
@@ -169,8 +169,10 @@ const MUTATIONS = [
   M(DIALOG, "booking.checkout_url ?? `${localized(locale, '/booking/')}?id=", 'booking.checkout_url ?? `/booking/?id=', 'бронь на английском без открытой оплаты'),
   M('src/site.config.ts', 'en: { amount: (n, sign) => `${sign}${n}`,', 'en: { amount: (n, sign) => `${n} ${sign}`,', '[en] цены из каталога'),
   M('src/site.config.ts', 'currency = catalog.currency[locale]): string {', 'currency = catalog.currency.ru): string {', '[ka] цены из каталога'),
-  M('src/i18n/ka.ts', String.raw`'კურს\u00ADდამთავრებულმა`, "'კურსდამთავრებულმა", '[ka] на ширине 390 текст не вылезает'),
   M('src/legal/index.ts', 'en: { Offer: EnOffer, Refund: EnRefund, Privacy: EnPrivacy, Details: EnDetails },', 'en: ru,', 'страницы [en] /en/offer/: объявляет свой язык'),
+  M(BASE, "if (theme !== 'light' && theme !== 'dark') theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';", "theme ??= 'dark';", 'тема без выбора — как в системе: light'),
+  M(BASE, "try { theme = localStorage.getItem('ritis-theme'); } catch (_) {}", "try { theme = localStorage.getItem('ritis-theme'); } catch (_) { theme = 'light'; }", 'с закрытым хранилищем тема'),
+  M(BASE, "theme = localStorage.getItem('ritis-theme');", '', 'сохранённая тёмная тема сильнее светлой системы'),
   // Hosting: the pages' «no-cache» stays off the API, whose own header is «no-store».
   M('../firebase.json', '"regex": "^/(?:[^a.][^.]*|a(?:[^p.][^.]*)?|ap(?:[^i.][^.]*)?|api(?:[^/.][^.]*)?)?$",', '"regex": "^[^.]*$",', 'правило «no-cache» для страниц'),
   // Proves the broken-script path: this one must not count as caught.

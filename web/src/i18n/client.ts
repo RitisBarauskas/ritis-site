@@ -25,8 +25,6 @@ export interface ClientText {
   /** Between the prices of one format in the currencies a language takes. */
   or: string;
   opening: string;
-  free: { label: string; text: string; submit: string; toast: string };
-  waitlistToast: string;
   failures: Record<Failure, string>;
   screens: Record<BookingStatus, Screen>;
   /** Awaiting payment, yet the API offers to pay again: the last checkout could not be opened. */
@@ -58,13 +56,6 @@ const ru: ClientText = {
   transferButton: (price) => `Забронировать — ${price} →`,
   or: ' или ',
   opening: 'Открываем оплату…',
-  free: {
-    label: 'Бесплатно.',
-    text: ' Если репозиторий подойдёт для ролика, напишу и договоримся о разборе.',
-    submit: 'Отправить заявку →',
-    toast: 'Демо: заявка на разбор ушла бы мне в Telegram.',
-  },
-  waitlistToast: 'Демо: адрес попал бы в лист ожидания.',
   failures: {
     invalid: 'Проверьте анкету: какое-то поле заполнено не так.',
     not_found: 'Бронь не найдена. Проверьте ссылку или оформите бронь заново.',
@@ -104,13 +95,6 @@ const en: ClientText = {
   transferButton: (price) => `Book — ${price} →`,
   or: ' or ',
   opening: 'Opening the payment page…',
-  free: {
-    label: 'Free.',
-    text: ' If the repository suits a video, I will write to you to arrange the teardown.',
-    submit: 'Send the request →',
-    toast: 'Demo: the teardown request would go to my Telegram.',
-  },
-  waitlistToast: 'Demo: your address would join the waitlist.',
   failures: {
     invalid: 'Please check the form: one of the fields is filled in incorrectly.',
     not_found: 'Booking not found. Check the link or book again.',
@@ -150,13 +134,6 @@ const ka: ClientText = {
   transferButton: (price) => `დაჯავშნა — ${price} →`,
   or: ' ან ',
   opening: 'ჯავშანი იქმნება…',
-  free: {
-    label: 'უფასოა.',
-    text: ' თუ რეპოზიტორია ვიდეოსთვის გამოდგება, მოგწერთ და განხილვაზე შევთანხმდებით.',
-    submit: 'განაცხადის გაგზავნა →',
-    toast: 'დემო: განხილვის განაცხადი ჩემს Telegram-ში გაიგზავნებოდა.',
-  },
-  waitlistToast: 'დემო: მისამართი მოლოდინის სიაში დაემატებოდა.',
   failures: {
     invalid: 'შეამოწმეთ ანკეტა: ერთ-ერთი ველი არასწორადაა შევსებული.',
     not_found: 'ჯავშანი ვერ მოიძებნა. შეამოწმეთ ბმული ან ხელახლა დაჯავშნეთ.',

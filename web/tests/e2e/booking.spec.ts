@@ -300,21 +300,6 @@ test.describe('оплата из окна брони', () => {
     await expect(page).toHaveURL(`/booking/?id=${ID}`);
     await expect(page.locator('#booking-title')).toHaveText('Оплачено');
   });
-
-  test('бесплатный разбор не просит согласия и не ходит в API', async ({ page }) => {
-    await openDialog(page, 'teardown');
-    // No payment and no offer to accept: the email and both checkboxes of a paid booking are gone.
-    await expect(page.locator('#book .paid-only')).toHaveCount(3);
-    for (const row of await page.locator('#book .paid-only').all()) await expect(row).toBeHidden();
-    await expect(page.locator('#book [data-pay-in]:visible')).toHaveCount(1);
-    await fillForm(page, 'test@example.com', null);
-    const sent = requested(page, '**/api/**');
-
-    await page.getByRole('button', { name: 'Отправить заявку →' }).click();
-
-    await expect(page.locator('#toast')).toHaveText(/заявка на разбор/);
-    expect(await sent).toBe(false);
-  });
 });
 
 test.describe('страница брони', () => {

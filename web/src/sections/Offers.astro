@@ -4,62 +4,83 @@ import { localeOfUrl } from '../i18n/locales';
 import { pricesIn, type PaidFormat } from '../site.config';
 
 const locale = localeOfUrl(Astro.url);
-const t = contentIn(locale).offers;
+const { offers: t, process } = contentIn(locale);
 const prices = pricesIn(locale);
-// The technical start leads: every package opens with it.
-const ORDER: PaidFormat[] = ['start', 'foundation', 'launch', 'subscription'];
+const { start } = t.cards;
+// Every package opens with the technical start: it is told of first, and they after it.
+const PACKAGES: PaidFormat[] = ['foundation', 'launch', 'subscription'];
 ---
 <section class="block" id="help">
   <div class="wrap">
-    <p class="label"><b>04</b>{t.label}</p>
     <h2>{t.title}</h2>
     <p class="sub">{t.sub}</p>
-    <div class="offers">
-      {ORDER.map((format) => {
-        const card = t.cards[format];
-        const lead = format === 'start';
+    <article class="start">
+      <div class="price"><b>{prices.start}</b><span>{start.priceNote}</span></div>
+      <div>
+        <h3>{start.title}</h3>
+        <p>{start.desc}</p>
+        <ul>{start.itemsHtml.map((item) => <li set:html={item}></li>)}</ul>
+        <a href="#book" class="btn btn-primary" data-book="start">{start.cta}</a>
+      </div>
+    </article>
+    <div class="packages">
+      {PACKAGES.map((format) => {
+        const offer = t.cards[format];
         return (
-          <article class:list={['offer', { featured: lead }]}>
-            {card.tag && <span class:list={['tag', { acc: lead }]}>{card.tag}</span>}
-            <h3>{card.title}</h3>
-            <div class="price"><b>{prices[format]}</b><span>{card.priceNote}</span></div>
-            <p class="desc">{card.desc}</p>
-            <ul>
-              {card.itemsHtml.map((item) => <li set:html={item}></li>)}
-            </ul>
-            <a href="#book" class:list={['btn', lead ? 'btn-primary' : 'btn-ghost']} data-book={format}>{card.cta}</a>
+          <article>
+            <div class="price"><b>{prices[format]}</b><span>{offer.priceNote}</span></div>
+            <div>
+              <h3>{offer.title}</h3>
+              <p>{offer.desc}</p>
+              <ul>{offer.itemsHtml.map((item) => <li set:html={item}></li>)}</ul>
+              <a href="#book" data-book={format}>{offer.cta}</a>
+            </div>
           </article>
         );
       })}
     </div>
-    <p class="note">{t.note(prices)}</p>
-    <div class="paychips" aria-label={t.paymentLabel}>{t.paymentMethods.map((method) => <span>{method}</span>)}<em>{t.paymentNote}</em></div>
+    <div class="terms">
+      <p>{t.note(prices)}</p>
+      <p class="payment">{t.paymentNote}</p>
+      <h3>{process.title}</h3>
+      <ol>
+        {process.steps.map((step) => <li><b>{step.title}.</b> {step.text}</li>)}
+      </ol>
+    </div>
   </div>
 </section>
 
 <style>
-.offers{display:grid;grid-template-columns:repeat(2,1fr);gap:20px;margin-top:52px}
-.offers>*{min-width:0}
-.offer{position:relative;display:flex;flex-direction:column;background:var(--surface);border:1px solid var(--line);border-radius:20px;padding:32px}
-.offer.featured{border-color:var(--ink);box-shadow:0 0 0 1px var(--ink)}
-.offer .tag{position:absolute;inset-block-start:-12px;inset-inline-start:26px;background:var(--ink);color:var(--bg);font:500 11px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;padding:7px 11px;border-radius:999px}
-.offer .tag.acc{background:var(--accent);color:var(--accent-ink)}
-.offer h3{font-size:23px;letter-spacing:-.02em;margin:4px 0 0;line-height:1.2}
-.offer .price{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin:14px 0 4px}
-.offer .price b{font-size:34px;font-weight:800;letter-spacing:-.03em}
-.offer .price > span{font:500 13px var(--mono);color:var(--muted)}
-.offer .desc{color:var(--muted);margin:8px 0 0;font-size:16px}
-.offer ul{list-style:none;padding:0;margin:20px 0 28px;display:grid;gap:10px}
-.offer li{display:grid;grid-template-columns:20px 1fr;gap:8px;font-size:15.5px;line-height:1.45}
-.offer li::before{content:"✓";color:var(--accent);font-weight:800}
-.offer .btn{margin-top:auto;align-self:flex-start}
-.dot-r,.dot-o,.dot-y{width:9px;height:9px;border-radius:50%;display:inline-block}
-.dot-r{background:var(--red)}.dot-o{background:var(--orange)}.dot-y{background:var(--yellow)}
-.paychips{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:14px}
-.paychips span{font:600 12px/1 var(--mono);border:1px solid var(--line);border-radius:8px;padding:8px 10px;color:var(--ink)}
-.paychips em{font-style:normal;color:var(--muted);font-size:14.5px;margin-inline-start:6px}
+.sub{margin-top:20px;font-size:21px;max-width:34em}
+ul{margin:14px 0 0;padding-inline-start:1.1em}
+li + li{margin-top:5px}
+li::marker{color:var(--muted)}
 
-@media (max-width:640px){
-  .offers{grid-template-columns:1fr}
+/* The price is the headline of what comes first. */
+article{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px clamp(30px,6vw,100px);align-items:start}
+.start{margin-top:clamp(36px,4.5vw,64px)}
+.start .price b{display:block;font:800 clamp(96px,15.5vw,250px)/.8 var(--display);margin-inline-start:-.03em;white-space:nowrap}
+:lang(ka) .start .price b{font-size:clamp(80px,12vw,190px)}
+.start .price span{display:block;margin-top:22px;font-size:21px}
+.start h3{font:800 clamp(36px,3.4vw,54px)/1 var(--display)}
+:lang(ka) .start h3{font-size:clamp(26px,2.4vw,36px);line-height:1.2;font-stretch:62.5%}
+.start h3 + p{margin-top:14px;font-size:21px;line-height:1.42}
+.start .btn{margin-top:26px}
+
+.packages article{margin-top:clamp(48px,5vw,76px)}
+.packages .price b{display:block;font:800 clamp(44px,5vw,80px)/.9 var(--display)}
+:lang(ka) .packages .price b{font-size:clamp(34px,3.6vw,56px);line-height:1;font-stretch:62.5%}
+.packages .price span{display:block;margin-top:8px}
+.packages h3,.terms h3{font-size:25px}
+.packages h3 + p{margin-top:8px}
+.packages a{display:inline-block;margin-top:14px}
+.terms{margin:clamp(48px,5vw,76px) 0 0 calc(50% + clamp(15px,3vw,50px))}
+.terms h3{margin-top:40px}
+.payment{color:var(--muted)}
+ol{margin:12px 0 0;padding-inline-start:1.3em}
+
+@media (max-width:860px){
+  article{grid-template-columns:minmax(0,1fr);gap:16px}
+  .terms{margin-inline-start:0}
 }
 </style>

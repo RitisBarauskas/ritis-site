@@ -87,7 +87,7 @@ export async function agree(page: Page): Promise<void> {
   await page.locator('#start-now').check();
 }
 
-/** The email is for the card provider: a free teardown and a transfer go without (null). */
+/** The email is for the card provider: a transfer goes without (null). */
 export async function fillForm(page: Page, contact = 'test@example.com', email: string | null = 'buyer@example.com'): Promise<void> {
   await page.getByLabel('Как вас зовут').fill('Тест');
   await page.getByLabel('Почта или Telegram').fill(contact);

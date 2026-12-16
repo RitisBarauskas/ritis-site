@@ -187,6 +187,10 @@ const MUTATIONS = [
   M(BASE, "if (theme !== 'light' && theme !== 'dark') theme = system.matches ? 'dark' : 'light';", "theme ??= 'dark';", 'тема без выбора — как в системе: light'),
   M(BASE, "try { theme ??= localStorage.getItem('ritis-theme'); } catch (_) {}", "try { theme ??= localStorage.getItem('ritis-theme'); } catch (_) { theme = 'light'; }", 'с закрытым хранилищем тема'),
   M(BASE, "theme ??= localStorage.getItem('ritis-theme');", '', 'сохранённая тёмная тема сильнее светлой системы'),
+  // What catches the eye.
+  M('src/i18n/en.ts', '<mark>Within 5 working days</mark>', 'Within 5 working days', 'главная мысль раздела отмечена'),
+  M('src/styles/tokens.css', '--tint:#E0B040; --marker:#6B5523;', '--tint:#E0B040; --marker:#E6BE5C;', '[dark] Veritas не сливается'),
+  M('src/sections/Veritas.astro', '.veritas{--bg:#E9EDEF;', '.veritas{--bg:#14181B;', '[dark] Veritas не сливается'),
   // The tab's icon.
   M(BASE, '<link rel="icon" href="/favicon.svg" type="image/svg+xml">', '', '[ru] значок вкладки'),
   M(ICON, 'head.writeUInt32LE(offset, entry + 12);', 'head.writeUInt32LE(0, entry + 12);', '[ru] значок вкладки'),

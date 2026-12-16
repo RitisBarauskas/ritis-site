@@ -22,7 +22,7 @@ const t = pageContent(Astro.url).models;
       ))}
     </div>
     <div class="cost">
-      <p>{t.cost}</p>
+      <p set:html={t.costHtml}></p>
       <p>{t.wiring}</p>
     </div>
   </div>
@@ -33,7 +33,9 @@ h2{max-width:16em}
 .idea{margin-top:20px;max-width:var(--measure)}
 .vehicles{margin-top:40px;border-block-end:1px solid var(--line)}
 article{display:grid;grid-template-columns:minmax(0,300px) minmax(0,var(--measure));gap:6px clamp(28px,4vw,56px);padding-block:20px;border-block-start:1px solid var(--line)}
-.eq{margin-top:4px;font-size:17px;line-height:1.4}
+h3{font:800 30px/1.05 var(--display)}
+:lang(ka) h3{font-size:23px;line-height:1.2;font-stretch:62.5%}
+.eq{margin-top:6px;font-size:17px;font-weight:600;line-height:1.35;color:var(--tint)}
 article p + p{margin-top:4px}
 .cost{margin-top:36px;max-width:var(--measure)}
 

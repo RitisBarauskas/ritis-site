@@ -1,6 +1,5 @@
 ---
 import { pageContent } from '../i18n/content';
-import { links } from '../site.config';
 
 const t = pageContent(Astro.url).ask;
 ---
@@ -8,7 +7,7 @@ const t = pageContent(Astro.url).ask;
   <div class="page">
     <div class="open">
       <h2 set:html={t.titleHtml}></h2>
-      <p>{t.sub}</p>
+      <p set:html={t.subHtml}></p>
     </div>
     <div class="ask">
       <div class="code" aria-label={t.codeLabel}>
@@ -25,7 +24,7 @@ const t = pageContent(Astro.url).ask;
         <div role="tabpanel" id="panel-naive" aria-labelledby="tab-naive">
           <div class="msg you"><span class="who">{t.you}</span><p>{t.naive.question}</p></div>
           <div class="msg"><span class="who">{t.ai}</span><p>{t.naive.answer}</p></div>
-          <p class="verdict">{t.naive.verdict}</p>
+          <p class="verdict bad">{t.naive.verdict}</p>
         </div>
         <div role="tabpanel" id="panel-pro" aria-labelledby="tab-pro" hidden>
           <div class="msg you"><span class="who">{t.me}</span><p class="prompt-text">{t.pro.prompt}</p></div>
@@ -55,22 +54,17 @@ const t = pageContent(Astro.url).ask;
               ))}
             </div>
           </div>
-          <p class="verdict">{t.real.verdict}</p>
+          <p class="verdict good">{t.real.verdict}</p>
         </div>
       </div>
     </div>
 
-    <p class="statement">{t.statement}</p>
+    <p class="statement" set:html={t.statementHtml}></p>
 
     <h3>{t.whyTitle}</h3>
     <dl>
       {t.why.map((reason) => <div><dt>{reason.title}</dt><dd>{reason.text}</dd></div>)}
     </dl>
-
-    <div class="try">
-      <p>{t.try.text}</p>
-      <a class="btn btn-ghost" href={links.veritas} hreflang="ru" target="_blank" rel="noopener">{t.try.link}</a>
-    </div>
   </div>
 </section>
 
@@ -163,6 +157,7 @@ const t = pageContent(Astro.url).ask;
 .meta{font-size:16px;color:var(--muted)}
 .cmt-text{display:block;font-size:18px;line-height:1.4}
 .verdict{font-size:20px;font-weight:700;line-height:1.4}
+.verdict.bad{color:var(--red)}.verdict.good{color:var(--green)}
 .next{margin-top:16px;background:none;border:0;padding:0;font:inherit;text-align:start;color:inherit;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:.18em;cursor:pointer}
 .next:hover{text-decoration-thickness:2px}
 
@@ -174,14 +169,12 @@ const t = pageContent(Astro.url).ask;
 .rules :global(.h){font-weight:700}.rules :global(.c){color:var(--muted)}
 
 /* ---------- what follows from it ---------- */
-.statement{margin-top:56px;max-width:var(--measure);font-weight:700}
+.statement{margin-top:56px;max-width:var(--measure);font-size:21px;line-height:1.6}
 h3{margin-top:44px;font-size:24px}
 dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px clamp(24px,3vw,40px);margin:16px 0 0;font-size:18px}
+dl div{padding-top:14px;border-block-start:4px solid var(--accent)}
 dt{font-weight:700}
 dd{margin:4px 0 0}
-.try{display:flex;flex-wrap:wrap;gap:20px 44px;align-items:center;margin-top:52px;padding:26px 28px;background:var(--surface);border-radius:var(--radius)}
-.try p{flex:1 1 24em}
-.try .btn{flex:none}
 
 @media (max-width:860px){
   .ask,dl{grid-template-columns:minmax(0,1fr)}

@@ -25,6 +25,9 @@ h3{font-size:21px;line-height:1.25;margin:0}
 p{margin:0}
 p + p{margin-top:.9em}
 .quiet{color:var(--muted)}
+/* A marker drawn under the one thought of a section to take away. Half a line high: whole, it
+   would look like a button. */
+mark{background:linear-gradient(transparent 52%,var(--marker) 52% 94%,transparent 94%);color:inherit;font-weight:700}
 
 /* Each block owns the space below it. Spacing must not depend on DOM adjacency:
    Astro renders a component's <script> in place, between sections. */

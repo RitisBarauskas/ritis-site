@@ -28,7 +28,7 @@ summary{display:flex;justify-content:space-between;align-items:center;gap:24px;p
 summary::-webkit-details-marker{display:none}
 summary:hover{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:.2em}
 /* A plus, and a minus once it is open. */
-summary::after{content:"";flex:none;width:16px;height:16px;background:linear-gradient(currentColor,currentColor) center/100% 2px no-repeat,linear-gradient(currentColor,currentColor) center/2px 100% no-repeat}
+summary::after{content:"";color:var(--tint);flex:none;width:16px;height:16px;background:linear-gradient(currentColor,currentColor) center/100% 2px no-repeat,linear-gradient(currentColor,currentColor) center/2px 100% no-repeat}
 details[open] summary::after{background-size:100% 2px,0 0}
 details p{max-width:var(--measure);padding-bottom:22px}
 </style>

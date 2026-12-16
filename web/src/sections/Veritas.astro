@@ -1,0 +1,52 @@
+---
+import { pageContent } from '../i18n/content';
+import { links } from '../site.config';
+
+const t = pageContent(Astro.url).veritas;
+---
+<section class="veritas" id="veritas">
+  <div class="page">
+    <div>
+      <h2 set:html={t.titleHtml}></h2>
+      <p class="text" set:html={t.textHtml}></p>
+      <p class="terms" set:html={t.termsHtml}></p>
+      <a class="btn btn-primary" href={links.veritas} hreflang="ru" target="_blank" rel="noopener">{t.link}</a>
+    </div>
+    <figure>
+      <figcaption>{t.sample.caption}</figcaption>
+      <div class="finding">
+        <p class="grade">{t.sample.grade}</p>
+        <h3>{t.sample.title}</h3>
+        <p class="place">payments/webhooks.py:2</p>
+        <dl>{t.sample.parts.map((part) => <div><dt>{part.title}</dt><dd>{part.text}</dd></div>)}</dl>
+      </div>
+    </figure>
+  </div>
+</section>
+
+<style>
+/* The other theme's colours: dark on the light page, light on the dark one. */
+.veritas{--bg:#14181B;--surface:#242B30;--ink:#EDF1F2;--muted:#A3ADB3;--red:#F0705E;--marker:#6B5523;background:var(--bg);color:var(--ink)}
+:global(html[data-theme="dark"]) .veritas{--bg:#E9EDEF;--surface:#F8FAFA;--ink:#14181B;--muted:#4D565C;--red:#C23B2B;--accent:#DBA92F;--marker:#E6BE5C}
+.page{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,400px);gap:40px clamp(36px,6vw,84px);align-items:center;padding-block:clamp(56px,6.5vw,92px)}
+h2{font-size:clamp(40px,4.6vw,66px);line-height:.98}
+:lang(ka) h2{font-size:clamp(29px,3.1vw,45px);line-height:1.16}
+.text{margin-top:24px;font-size:21px;line-height:1.45}
+.terms{margin-top:18px}
+.btn{margin-top:28px;padding:16px 28px;font-size:20px}
+figure{margin:0}
+figcaption{margin-bottom:10px;font-size:16px;color:var(--muted)}
+.finding{padding:24px 26px 26px;border-radius:var(--radius);background:var(--surface)}
+.grade{display:flex;align-items:center;gap:10px;font-weight:700;color:var(--red)}
+.grade::before{content:"";width:12px;height:12px;background:currentColor}
+h3{margin-top:10px;font-size:23px}
+.place{margin-top:8px;font:500 14.5px/1.4 var(--mono);color:var(--muted)}
+dl{margin:18px 0 0;font-size:18px}
+dl div + div{margin-top:14px}
+dt{font-weight:700}
+dd{margin:2px 0 0}
+
+@media (max-width:860px){
+  .page{grid-template-columns:minmax(0,1fr)}
+}
+</style>

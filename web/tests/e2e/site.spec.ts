@@ -243,9 +243,17 @@ test.describe('тема', () => {
     await page.getByRole('button', { name: 'Сменить тему' }).click();
 
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
-    // The system goes round once: what was chosen on this visit stays.
-    await page.emulateMedia({ colorScheme: 'light' });
-    await page.emulateMedia({ colorScheme: 'dark' });
+    // The system goes round once: what was chosen on this visit stays. Each turn is waited for: the
+    // page hears of it with a frame, and before that its theme is the chosen one whatever it does.
+    await page.evaluate(() => {
+      matchMedia('(prefers-color-scheme: dark)').addEventListener('change', ({ matches }) => {
+        document.documentElement.dataset.heard = matches ? 'dark' : 'light';
+      });
+    });
+    for (const colorScheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme });
+      await expect(page.locator('html')).toHaveAttribute('data-heard', colorScheme);
+    }
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
     expect(errors).toEqual([]);
   });

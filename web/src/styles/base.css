@@ -43,5 +43,6 @@ textarea{min-height:92px;resize:vertical}
 
 @media (max-width:640px){
   body{font-size:18px}
+  html{scroll-padding-bottom:90px} /* the booking bar */
 }
-@media (prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}

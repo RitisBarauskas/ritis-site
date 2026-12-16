@@ -57,6 +57,7 @@ const RU_OFFER = 'src/legal/ru/Offer.astro';
 const LOCALES = 'src/i18n/locales.ts';
 const HEADER = 'src/components/Header.astro';
 const BASE = 'src/layouts/Base.astro';
+const OFFERS = 'src/sections/Offers.astro';
 
 const MUTATIONS = [
   // The booking dialog.
@@ -161,6 +162,9 @@ const MUTATIONS = [
   M(HEADER, "for (const a of document.querySelectorAll('[data-lang-switch]')) a.href = a.pathname + location.search + location.hash;", '', 'переключатель языка сохраняет параметры, даже пока скрипты'),
   M(HEADER, "aria-current={l === locale ? 'page' : undefined}", 'aria-current={undefined}', 'переключатель языка отмечает текущий язык'),
   M(HEADER, '.langs{display:flex;', '.langs{display:flex;flex-direction:column;', 'шапка на ширине'),
+  M(HEADER, ':lang(ka) :is(.btn,.nav-links a){font-stretch:62.5%}', '', '[ka] шапка на ширине'),
+  M(OFFERS, '.packages h3,.terms h3{font-size:25px}', '.packages h3,.terms h3{font-size:25px;white-space:nowrap}', '[ru] на ширине 390 текст'),
+  M(OFFERS, '      <h3>{start.title}</h3>\n      <div class="price"><b>{prices.start}</b><span>{start.priceNote}</span></div>', '      <div class="price"><b>{prices.start}</b><span>{start.priceNote}</span></div>\n      <h3>{start.title}</h3>', 'цена читается вслух после'),
   M(BASE, '<html lang={locale}>', '<html lang="ru">', 'страницы [en] /en/: объявляет свой язык'),
   M(BASE, "window.ritisEarlyBooking = trigger.getAttribute('data-book') || 'start';", '', 'кнопка брони, нажатая до загрузки скриптов'),
   M(DIALOG, 'if (window.ritisEarlyBooking) openFor(window.ritisEarlyBooking);', '', 'кнопка брони, нажатая до загрузки скриптов'),
@@ -170,7 +174,8 @@ const MUTATIONS = [
   M('src/site.config.ts', 'en: { amount: (n, sign) => `${sign}${n}`,', 'en: { amount: (n, sign) => `${n} ${sign}`,', '[en] цены из каталога'),
   M('src/site.config.ts', 'currency = catalog.currency[locale]): string {', 'currency = catalog.currency.ru): string {', '[ka] цены из каталога'),
   M('src/legal/index.ts', 'en: { Offer: EnOffer, Refund: EnRefund, Privacy: EnPrivacy, Details: EnDetails },', 'en: ru,', 'страницы [en] /en/offer/: объявляет свой язык'),
-  M(BASE, "if (theme !== 'light' && theme !== 'dark') theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';", "theme ??= 'dark';", 'тема без выбора — как в системе: light'),
+  M(BASE, "system.addEventListener('change', follow);", '', 'система сменила тему при открытой'),
+  M(BASE, "if (theme !== 'light' && theme !== 'dark') theme = system.matches ? 'dark' : 'light';", "theme ??= 'dark';", 'тема без выбора — как в системе: light'),
   M(BASE, "try { theme = localStorage.getItem('ritis-theme'); } catch (_) {}", "try { theme = localStorage.getItem('ritis-theme'); } catch (_) { theme = 'light'; }", 'с закрытым хранилищем тема'),
   M(BASE, "theme = localStorage.getItem('ritis-theme');", '', 'сохранённая тёмная тема сильнее светлой системы'),
   // Hosting: the pages' «no-cache» stays off the API, whose own header is «no-store».

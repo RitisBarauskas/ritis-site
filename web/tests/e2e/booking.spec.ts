@@ -496,7 +496,7 @@ test.describe('страница брони', () => {
     await statusSequence(page, [answer('paid')]);
     await page.goto(`/booking/?id=${ID}`);
 
-    await page.getByRole('link', { name: 'Чем помогаю' }).click();
+    await page.getByRole('banner').getByRole('link', { name: 'Цены' }).click();
 
     await expect(page).toHaveURL('/#help');
     await expect(page.locator('#help')).toBeInViewport();

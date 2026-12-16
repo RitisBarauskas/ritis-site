@@ -34,9 +34,11 @@ const fallback = await getImage({ src: portrait, format: 'jpg', width: 1280 });
 
 <style>
 /* The words stand on the wall of the photo, and the wall is light in both themes. */
-.hero{--ink:#14181B;--bg:#E9EDEF;--accent:#DBA92F;position:relative;display:grid;grid-template-columns:minmax(0,1fr);min-height:max(min(820px,57vw),42vw);margin-block-end:var(--gap);background:#C3CACE;color:var(--ink)}
+.hero{--ink:#14181B;--bg:#E9EDEF;--accent:#DBA92F;position:relative;display:grid;grid-template-columns:minmax(0,1fr);--tall:max(min(820px,57vw),42vw);min-height:var(--tall);margin-block-end:var(--gap);background:#C3CACE;color:var(--ink)}
 figure{margin:0}
-img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:0 0}
+/* No taller than the block usually is: grown with the words, the face would reach them. The wall
+   goes on above it. */
+img{position:absolute;inset:auto 0 0;width:100%;height:min(100%,var(--tall));object-fit:cover;object-position:0 0}
 figcaption{position:absolute;inset-inline-start:0;inset-block-end:0;max-width:calc(var(--edge) + 14.5em);background:var(--ink);color:#F8FAFA;padding:10px 16px 11px var(--edge);font-size:16px;line-height:1.35}
 .say{position:relative;align-self:center;margin-inline-start:47%;padding:36px var(--edge) 36px 0}
 h1{font-size:clamp(56px,6.3vw,104px)}
@@ -53,7 +55,7 @@ h1{font-size:clamp(56px,6.3vw,104px)}
 @media (max-width:1000px){
   .hero{min-height:0}
   figure{position:relative;height:clamp(300px,86vw,min(720px,80svh))}
-  img{object-position:34% 0}
+  img{height:100%;object-position:34% 0}
   .say{margin:0;padding:30px var(--gutter) 44px}
   h1{font-size:clamp(48px,11vw,104px)}
   :lang(ka) h1{font-size:clamp(28px,7.4vw,72px)}

@@ -69,6 +69,9 @@ const path = withoutLocale(Astro.url.pathname);
 .langs a:hover{color:var(--ink)}
 .langs a[aria-current="page"]{color:var(--ink);font-weight:800}
 .btn{margin-inline-start:8px;padding:9px 16px;font-size:17px;white-space:nowrap}
+/* Georgian words are the longest. */
+:lang(ka) :is(.btn,.nav-links a){font-stretch:62.5%}
+:lang(ka) .btn{padding-inline:10px}
 /* Half of it is dark, half is light: what the button changes. */
 .theme{display:grid;place-items:center;width:36px;height:36px;padding:0;border:0;background:none;color:inherit;cursor:pointer}
 .theme::before{content:"";width:18px;height:18px;border:2px solid;border-inline-start-width:9px}
@@ -77,19 +80,18 @@ const path = withoutLocale(Astro.url.pathname);
   .nav-links{display:none}
   .nav-tools{margin-inline-start:auto}
 }
-/* Georgian names of the sections are the longest. */
-@media (max-width:1400px){
-  :lang(ka) .nav-links{display:none}
-  :lang(ka) .nav-tools{margin-inline-start:auto}
-}
 /* A phone has the same button at the bottom, under the thumb. */
 @media (max-width:640px){
   .nav-in{gap:12px}
   .btn{display:none}
 }
+/* As for the bar at the bottom (Base.astro). */
+@media (max-height:420px){
+  .nav{position:static}
+}
 @media (max-width:380px){
   .name{font-size:25px}
-  :lang(ka) .name{font-size:18px}
+  :lang(ka) .name{font-size:17px}
   .langs a{padding-inline:5px}
 }
 </style>

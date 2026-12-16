@@ -9,7 +9,7 @@ const t = pageContent(Astro.url).models;
       <h2 set:html={t.titleHtml}></h2>
       {t.subs.map((sub) => <p>{sub}</p>)}
     </div>
-    <div class="vehicles">
+    <div>
       {t.vehicles.map((vehicle) => (
         <article>
           <h3>{vehicle.title}</h3>

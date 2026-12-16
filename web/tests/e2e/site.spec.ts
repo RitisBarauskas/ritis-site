@@ -26,7 +26,8 @@ test.describe('страница', () => {
       expect(errors).toEqual([]);
     });
 
-    for (const width of [360, 390, 820, 1280, 1440]) {
+    // 667 is a phone on its side; from 1241 on the header has the sections too.
+    for (const width of [360, 390, 667, 820, 1241, 1440]) {
       test(`[${locale}] не даёт горизонтальной прокрутки на ширине ${width} ни на одной вкладке демо`, async ({ page }) => {
         await page.setViewportSize({ width, height: 900 });
         await page.goto(home);
@@ -64,13 +65,17 @@ test.describe('страница', () => {
         await page.setViewportSize({ width, height: 900 });
         await page.goto(home);
 
-        // Wrapped links or buttons stand taller than the bar, whose height is fixed, or stick out of it.
+        // Wrapped links or buttons stand taller than the bar, whose height is fixed, or stick out
+        // into its margins.
         const clipped = await page.locator('header.nav .nav-in > *:visible, header.nav .nav-in > * > *:visible').evaluateAll((all) => {
-          const bar = document.querySelector('header.nav .nav-in')!.getBoundingClientRect();
+          const inner = document.querySelector('header.nav .nav-in')!;
+          const bar = inner.getBoundingClientRect();
+          const { paddingLeft, paddingRight } = getComputedStyle(inner);
+          const [left, right] = [bar.left + parseFloat(paddingLeft), bar.right - parseFloat(paddingRight)];
           return all
             .filter((el) => {
               const box = el.getBoundingClientRect();
-              return box.top < bar.top || box.bottom > bar.bottom || box.left < bar.left - 1 || box.right > bar.right + 1;
+              return box.top < bar.top || box.bottom > bar.bottom || box.left < left - 1 || box.right > right + 1;
             })
             .map((el) => el.outerHTML.slice(0, 60));
         });
@@ -144,6 +149,15 @@ test.describe('страница', () => {
     });
   }
 
+  test('цена читается вслух после названия того, за что она', async ({ page }) => {
+    await page.goto('/');
+
+    const orders = await page.locator('#help article').evaluateAll((articles) =>
+      articles.map((article) => [...article.children].map((part) => part.localName + part.className.replace(/astro-\S+/, '').trim())));
+
+    expect(orders).toEqual(Array(4).fill(['h3', 'divprice', 'divwhat']));
+  });
+
   // Raw textContent: toHaveText would normalise a non-breaking space into a plain one.
   const PRICES: Record<string, string[]> = {
     ru: [`200${NBSP}€`, `от 2${NBSP}000${NBSP}€`, `500${NBSP}€`, `от 1${NBSP}000${NBSP}€/мес`],
@@ -168,6 +182,14 @@ test.describe('тема', () => {
       await expect(page.locator('html')).toHaveAttribute('data-theme', scheme);
     });
   }
+
+  test('система сменила тему при открытой странице: без выбора страница идёт за ней', async ({ page }) => {
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.goto('/');
+    await page.emulateMedia({ colorScheme: 'dark' });
+
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  });
 
   test('переключатель включает светлую и запоминает её после перезагрузки', async ({ page }) => {
     await page.emulateMedia({ colorScheme: 'dark' });

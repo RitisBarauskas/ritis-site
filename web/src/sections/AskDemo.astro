@@ -24,12 +24,12 @@ const t = pageContent(Astro.url).ask;
         </div>
         <div role="tabpanel" id="panel-naive" aria-labelledby="tab-naive">
           <div class="msg you"><span class="who">{t.you}</span><p>{t.naive.question}</p></div>
-          <div class="msg ai"><span class="who">{t.ai}</span><p>{t.naive.answer}</p></div>
+          <div class="msg"><span class="who">{t.ai}</span><p>{t.naive.answer}</p></div>
           <p class="verdict">{t.naive.verdict}</p>
         </div>
         <div role="tabpanel" id="panel-pro" aria-labelledby="tab-pro" hidden>
           <div class="msg you"><span class="who">{t.me}</span><p class="prompt-text">{t.pro.prompt}</p></div>
-          <div class="msg ai"><span class="who">{t.ai}</span><p>{t.pro.intro}</p>
+          <div class="msg"><span class="who">{t.ai}</span><p>{t.pro.intro}</p>
             <div class="findings">
               {t.pro.findings.map((finding) => (
                 <button class="cmt" data-lines={finding.lines} type="button"><span class={`sev ${finding.sev}`}></span><span><span class="meta">{finding.meta}</span><span class="cmt-text">{finding.text}</span></span></button>
@@ -48,7 +48,7 @@ const t = pageContent(Astro.url).ask;
           <p class="rules-cap">{t.real.rulesCaption}</p>
 <pre class="rules" set:html={t.real.rulesHtml}></pre>
           <div class="msg you"><span class="who">{t.tell}</span><p>{t.real.request}</p></div>
-          <div class="msg ai"><span class="who">{t.ai}</span><p>{t.real.intro}</p>
+          <div class="msg"><span class="who">{t.ai}</span><p>{t.real.intro}</p>
             <div class="findings">
               {t.real.findings.map((finding) => (
                 <button class="cmt" data-lines={finding.lines} type="button"><span class="sev g"></span><span><span class="meta">{finding.meta}</span><span class="cmt-text">{finding.text}</span></span></button>
@@ -70,7 +70,7 @@ const t = pageContent(Astro.url).ask;
       </div>
       <div class="try">
         <p>{t.try.text}</p>
-        <a class="btn btn-ghost" href={links.veritas} target="_blank" rel="noopener">{t.try.link}</a>
+        <a class="btn btn-ghost" href={links.veritas} hreflang="ru" target="_blank" rel="noopener">{t.try.link}</a>
       </div>
     </div>
   </div>
@@ -150,7 +150,7 @@ const t = pageContent(Astro.url).ask;
 .tabs{display:flex;flex-wrap:wrap;gap:4px 24px;border-block-end:2px solid var(--ink);margin-bottom:22px}
 .tabs button{border:0;border-block-end:5px solid transparent;background:none;color:var(--muted);font:700 18px/1.2 var(--sans);padding:0 0 8px;cursor:pointer}
 .tabs button:hover{color:var(--ink)}
-.tabs button[aria-selected="true"]{color:var(--ink);border-color:var(--accent)}
+.tabs button[aria-selected="true"]{color:var(--ink);border-color:var(--ink)}
 .msg{margin-bottom:20px}
 .msg .who{display:block;font-weight:700;margin-bottom:4px}
 .msg.you p{border-inline-start:5px solid var(--accent);padding-inline-start:16px}

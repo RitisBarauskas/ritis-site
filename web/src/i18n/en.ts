@@ -11,7 +11,7 @@ const en: Content = {
     label: 'Sections',
     ask: 'How I work with AI',
     models: 'Models',
-    help: 'How I help',
+    help: 'Prices',
     about: 'About me',
     theme: 'Switch theme',
     languages: 'Site language',
@@ -106,7 +106,7 @@ Don’t discuss style, types or names. If a point is fine, say so. Don’t make 
       { title: 'It wants to please', text: 'Models tend to agree with you and sound confident even when they are wrong. Without constraints you get a compliment instead of a review.' },
     ],
     try: {
-      text: 'You can put my questions to your own code: I built Veritas for that. Give it a link to a public GitHub repository and you get a report: what will break, where the holes are and what to fix first. One check every 30 days is free. The report is in Russian for now.',
+      text: 'You can put my questions to your own code: I built Veritas for that. Give it a link to a public GitHub repository and you get a report: what will break, where the holes are and what to fix first. One check every 30 days is free. You sign in to use it, and for now the site and the report are in Russian.',
       link: 'Check a repository',
     },
   },
@@ -181,7 +181,7 @@ Don’t discuss style, types or names. If a point is fine, say so. Don’t make 
       },
     },
     note: (prices: Prices) =>
-      `Packages begin with the technical start for ${prices.start}. Its price counts towards the package if you order it. I can propose the scope and the price of a package after the technical start.`,
+      `The Foundation and the subscription begin with the technical start for ${prices.start}. Its price counts towards the package if you order it. I can propose the scope and the price of a package after the technical start.`,
     paymentNote: 'Payment in euros by bank card. If your card is in another currency, your bank sets the exchange rate.',
   },
   honest: {
@@ -238,7 +238,7 @@ Don’t discuss style, types or names. If a point is fine, say so. Don’t make 
     items: [
       { q: 'How is this better than asking ChatGPT or Claude myself?', a: () => 'It isn’t, if you know what to ask. AI will answer any question. All the work is knowing which question to ask. I turn the questions you didn’t know existed into rules and checks in your repository: AI agents work within them, and CI catches where AI sounds confident but is wrong.' },
       { q: 'Will you read my code yourself?', a: () => 'Not line by line, and there is no need: today AI does it faster and more carefully. My job is to give it the right questions and constraints, check every finding, weed out the false ones and fix what matters in your repository.' },
-      { q: 'Which models do you wire in?', a: () => 'Whatever fits the task and the budget. The price of a light and a flagship model from the same vendor differs up to 40 times, and paying for a flagship model on routine work soon adds up. In the technical start and the Foundation I wire models into the code and leave the cost worked out in the README.' },
+      { q: 'Which models do you wire in?', a: () => 'Whatever fits the task and the budget. The price of a light and a flagship model from the same vendor differs by dozens of times, and paying for a flagship model on routine work soon adds up. In the technical start and the Foundation I wire models into the code and leave the cost worked out in the README.' },
       { q: 'Do I need to understand programming?', a: () => 'No. With founders I speak the language of business: money, deadlines, risks. With developers, the language of code.' },
       { q: 'What should I prepare for the call?', a: () => 'Describe the task briefly and send everything you have: a link to the repository, mock-ups, documents. The more you send in advance, the more precise the result.' },
       { q: 'In what language?', a: () => 'In Russian or in broken English.' },

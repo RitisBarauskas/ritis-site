@@ -22,8 +22,6 @@ export interface ClientText {
   cards: { currency: string; button: (price: string) => string }[];
   /** A booking paid by bank transfer: booked now, paid from the details on its page. */
   transferButton: (price: string) => string;
-  /** Between the prices of one format in the currencies a language takes. */
-  or: string;
   opening: string;
   failures: Record<Failure, string>;
   screens: Record<BookingStatus, Screen>;
@@ -54,7 +52,6 @@ const ru: ClientText = {
     { currency: 'EUR', button: (price) => `Зарубежной картой — ${price} →` },
   ],
   transferButton: (price) => `Забронировать — ${price} →`,
-  or: ' или ',
   opening: 'Открываем оплату…',
   failures: {
     invalid: 'Проверьте анкету: какое-то поле заполнено не так.',
@@ -93,7 +90,6 @@ const en: ClientText = {
   payButton: (price) => `Pay ${price} →`,
   cards: [],
   transferButton: (price) => `Book — ${price} →`,
-  or: ' or ',
   opening: 'Opening the payment page…',
   failures: {
     invalid: 'Please check the form: one of the fields is filled in incorrectly.',
@@ -132,7 +128,6 @@ const ka: ClientText = {
   payButton: (price) => `გადაიხადეთ ${price} →`,
   cards: [],
   transferButton: (price) => `დაჯავშნა — ${price} →`,
-  or: ' ან ',
   opening: 'ჯავშანი იქმნება…',
   failures: {
     invalid: 'შეამოწმეთ ანკეტა: ერთ-ერთი ველი არასწორადაა შევსებული.',

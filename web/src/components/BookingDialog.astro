@@ -69,7 +69,7 @@ if (
   import { localized } from '../i18n/locales';
   import { BookingApi, BookingApiError, type BookingRequest } from '../scripts/booking-api';
   import { all, byId } from '../scripts/dom';
-  import { bookingPricesIn, paidByTransfer, type PaidFormat } from '../site.config';
+  import { bookingPricesIn, paidByTransfer, shownBookingPricesIn, type PaidFormat } from '../site.config';
 
   declare global {
     interface Window {
@@ -88,6 +88,7 @@ if (
   const fields = byId('book-fields', HTMLFieldSetElement);
   // One per currency the language takes; the one pressed is what the booking is charged in.
   const payIn = all<HTMLButtonElement>('[data-pay-in]', form).map((button) => ({ button, prices: bookingPricesIn(locale, button.value) }));
+  const toPay = shownBookingPricesIn(locale);
   const payButtons = payIn.map(({ button }) => button);
   const consent = byId('consent', HTMLInputElement);
   const startNow = byId('start-now', HTMLInputElement);
@@ -118,7 +119,7 @@ if (
   function renderPay(): void {
     // What paying now buys: packages open with the technical start, which counts towards them.
     const chosen = format.value as PaidFormat;
-    pay.replaceChildren(bold(`${text.pay[chosen].label}: ${payIn.map(({ prices }) => prices[chosen]).join(text.or)}`), text.pay[chosen].text);
+    pay.replaceChildren(bold(`${text.pay[chosen].label}: ${toPay[chosen]}`), text.pay[chosen].text);
     for (const { button, prices } of payIn) {
       button.textContent = payButtonIn(text, button.value, byTransfer)(prices[chosen]);
     }

@@ -15,7 +15,7 @@ const t = pageContent(Astro.url).about;
     </div>
     <div class="expect">
       <h3>{t.expect}</h3>
-      <ul>{t.promises.map((promise) => <li>{promise}</li>)}</ul>
+      <ul>{t.promisesHtml.map((promise) => <li set:html={promise}></li>)}</ul>
     </div>
   </div>
 </section>

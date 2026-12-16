@@ -37,7 +37,7 @@ const en: Content = {
   },
   ask: {
     titleHtml: 'The Room of Requirement opens to those who know what&nbsp;to&nbsp;ask',
-    sub: 'Remember the Room of Requirement from Harry Potter? It appears only to someone who knows exactly what they need. Everyone else walks past a bare wall. AI is the same: a model will find the vulnerability if you ask the right way. If you don’t know what to look for, you will never find it.',
+    subHtml: 'Remember the Room of Requirement from Harry Potter? It appears only to someone who knows exactly what they need. Everyone else walks past a bare wall. AI is the same: a model will find the vulnerability if you ask the right way. <mark>If you don’t know what to look for, you will never find it.</mark>',
     codeLabel: 'Code sample',
     codeCaption: 'A typical payment handler that AI readily writes. The tests are green, the linter is happy. The code is the same on every tab, only the question changes.',
     tabsLabel: 'How to ask AI',
@@ -97,17 +97,28 @@ Don’t discuss style, types or names. If a point is fine, say so. Don’t make 
       ],
       verdict: 'The questions are the same, but it isn’t me asking them. The agent asks itself, on every task.',
     },
-    statement:
-      'I don’t read code line by line: today AI does it faster and more carefully. My job is to know what to ask, which constraints to set and which finding to trust.',
+    statementHtml:
+      'I don’t read code line by line: today AI does it faster and more carefully. <mark>My job is to know what to ask, which constraints to set and which finding to trust.</mark>',
     whyTitle: 'Why AI says “everything is great”',
     why: [
       { title: 'It answers exactly the question', text: 'Ask “are there any bugs” and you get a list of trifles. About signatures, retries and races it stays silent until you ask about them.' },
       { title: 'It doesn’t know your context', text: 'AI doesn’t know that the money is real, that the provider retries notifications and that a thousand users arrive tomorrow. That knowledge has to be given to it.' },
       { title: 'It wants to please', text: 'Models tend to agree with you and sound confident even when they are wrong. Without constraints you get a compliment instead of a review.' },
     ],
-    try: {
-      text: 'You can put my questions to your own code: I built Veritas for that. Give it a link to a GitHub or GitLab repository and you get a report: what will break, where the holes are and what to fix first. One check every 30 days is free. You sign in to use it, and for now the site and the report are in Russian.',
-      link: 'Check a repository',
+  },
+  veritas: {
+    titleHtml: 'You can put my questions to&nbsp;your own code',
+    textHtml: 'I built <b>Veritas</b> for that. Give it a link to a GitHub or GitLab repository and you get a report: <b>what will break, where the holes are and what to fix first</b>.',
+    termsHtml: '<mark>One check every 30 days is free.</mark> You sign in to use it, and for now the site and the report are in Russian.',
+    link: 'Check a repository',
+    sample: {
+      caption: 'This is what a finding looks like. The example is made up.',
+      grade: 'Critical',
+      title: 'The payment webhook does not verify the signature',
+      parts: [
+        { title: 'How it breaks', text: 'Anyone who learns the address can send “paid” with someone else’s order number. The order closes, and no money comes.' },
+        { title: 'What to do', text: 'Verify the signature before parsing the body.' },
+      ],
     },
   },
   models: {
@@ -124,12 +135,12 @@ Don’t discuss style, types or names. If a point is fine, say so. Don’t make 
       { title: 'Speedboat', eq: 'a tool made for a different environment', text: 'Say, a no-code builder where money, access rights and load are at stake. A great speedboat, just the wrong road.', when: 'When “everyone does it”, but your task is a different one.' },
     ],
     // Anthropic's list prices of December 2026: look again when they change.
-    cost: 'Claude Haiku 5.5 reads a million tokens for as little as 10 cents. Claude Opus 5.5 charges 4 dollars. Same vendor, up to 40 times the price.',
+    costHtml: 'Claude Haiku 5.5 reads a million tokens for as little as 10 cents. Claude Opus 5.5 charges 4 dollars. Same vendor, <mark>up to 40 times the price</mark>.',
     wiring: 'A light model is often enough, and sometimes saving on the model costs more than the model itself. I wire models into the code for your task: where a cheap one will do, where you need the flagship and where you need no AI at all. The cost is worked out in the README.',
   },
   offers: {
     title: 'What it costs',
-    sub: 'You pay for the result, not for my time: every format ends with code in your repository.',
+    subHtml: '<mark>You pay for the result, not for my time</mark>: every format ends with code in your repository.',
     cards: {
       start: {
         title: 'Technical start',
@@ -180,8 +191,8 @@ Don’t discuss style, types or names. If a point is fine, say so. Don’t make 
         cta: 'Begin with the technical start',
       },
     },
-    note: (prices: Prices) =>
-      `The Foundation and the subscription begin with the technical start for ${prices.start}. Its price counts towards the package if you order it. I can propose the scope and the price of a package after the technical start.`,
+    noteHtml: (prices: Prices) =>
+      `The Foundation and the subscription begin with the technical start for ${prices.start}. <b>Its price counts towards the package</b> if you order it. I can propose the scope and the price of a package after the technical start.`,
     paymentNote: 'Payment in euros by bank card. If your card is in another currency, your bank sets the exchange rate.',
   },
   honest: {
@@ -215,16 +226,16 @@ Don’t discuss style, types or names. If a point is fine, say so. Don’t make 
     photoAlt: 'Ritis Barauskas',
     title: 'My name is Ritis Barauskas',
     parasHtml: [
-      'More than seven years in software development, in lead roles at Russian and international companies.',
-      'Since 2022, a mentor and reviewer at Yandex Practicum: more than 2,500 reviewed student projects and almost a thousand graduates who went from zero to junior developer under my mentoring. I have seen thousands of times where code breaks for those who are just starting, and I know which constraints prevent it.',
+      '<b>More than seven years in software development</b>, in lead roles at Russian and international companies.',
+      'Since 2022, a mentor and reviewer at Yandex Practicum: <b>more than 2,500 reviewed student projects</b> and <b>almost a thousand graduates</b> who went from zero to junior developer under my mentoring. <mark>I have seen thousands of times where code breaks</mark> for those who are just starting, and I know which constraints prevent it.',
       'I work with AI agents every day. I know what each model can do, what it costs and where you still can’t do without an engineer.',
     ],
     expect: 'What to expect from me',
-    promises: [
-      'Not “ship it now, refactor later”. A bad plan I rework before we start.',
-      'If an idea or code is bad, I say so directly and explain why.',
-      'A good solution usually removes what is superfluous rather than adding one more layer.',
-      'Everything I do stays in your repository with a README: you can carry on without me.',
+    promisesHtml: [
+      'Not “ship it now, refactor later”. <b>A bad plan I rework before we start.</b>',
+      'If an idea or code is bad, <b>I say so directly</b> and explain why.',
+      'A good solution usually <b>removes what is superfluous</b> rather than adding one more layer.',
+      'Everything I do stays in your repository with a README: <b>you can carry on without me</b>.',
     ],
   },
   channel: {
@@ -248,7 +259,7 @@ Don’t discuss style, types or names. If a point is fine, say so. Don’t make 
   },
   final: {
     title: 'Show me your idea or prototype',
-    text: 'Within 5 working days of the call you will have a repository to build it from.',
+    textHtml: '<mark>Within 5 working days</mark> of the call you will have a repository to build it from.',
     cta: 'Start my project',
     write: 'or write to me:',
   },

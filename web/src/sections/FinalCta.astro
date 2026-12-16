@@ -7,7 +7,7 @@ const t = pageContent(Astro.url).final;
 <section class="band last">
   <div class="page">
     <h2>{t.title}</h2>
-    <p>{t.text}</p>
+    <p set:html={t.textHtml}></p>
     <div class="cta-row">
       <a href="#book" class="btn btn-primary" data-book="start">{t.cta}</a>
       <span>{t.write} <a href={`mailto:${links.email}`}>{links.email}</a></span>

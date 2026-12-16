@@ -6,6 +6,20 @@ const NBSP = String.fromCharCode(0xa0);
 /** The home page of each language: its layout differs with the length of its texts. */
 const HOMES: Record<string, string> = { ru: '/', ka: '/ka/', en: '/en/' };
 
+/** WCAG's, of two colours written as #rrggbb. */
+function contrast(a: string, b: string): number {
+  const [light, dark] = [a, b]
+    .map((colour) => {
+      const [r, g, b] = [1, 3, 5].map((at) => {
+        const part = parseInt(colour.slice(at, at + 2), 16) / 255;
+        return part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    })
+    .sort((x, y) => y - x);
+  return (light + 0.05) / (dark + 0.05);
+}
+
 async function collectErrors(page: Page): Promise<string[]> {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
@@ -258,6 +272,39 @@ test.describe('страница', () => {
           .filter(({ lines, signs }) => lines > 1 && signs > 80));
 
       expect(long).toEqual([]);
+    });
+  }
+
+  test('главная мысль раздела отмечена маркером, одна и та же в каждом языке', async ({ page }) => {
+    const marked: Record<string, Record<string, number>> = {};
+    for (const [locale, home] of Object.entries(HOMES)) {
+      await page.goto(home);
+      marked[locale] = await page.locator('main > section').evaluateAll((sections) =>
+        Object.fromEntries(sections.map((section, i) => [section.id || i, section.querySelectorAll('mark').length]).filter(([, marks]) => marks)));
+    }
+
+    expect(marked.ru).toEqual({ about: 1, ask: 2, veritas: 1, models: 1, help: 1, 9: 1 });
+    expect(marked.ka).toEqual(marked.ru);
+    expect(marked.en).toEqual(marked.ru);
+  });
+
+  for (const scheme of ['light', 'dark'] as const) {
+    test(`[${scheme}] Veritas не сливается со страницей, и слова на цвете читаются`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.goto('/');
+
+      const [root, veritas] = await Promise.all(['html', '.veritas'].map((place) =>
+        page.locator(place).evaluate((el) => {
+          const style = getComputedStyle(el);
+          return Object.fromEntries(['bg', 'surface', 'ink', 'muted', 'tint', 'marker', 'red', 'green'].map((name) => [name, style.getPropertyValue(`--${name}`).trim()]));
+        })));
+
+      expect(contrast(root.bg, veritas.bg), 'полоса на странице').toBeGreaterThan(10);
+      expect(contrast(root.ink, root.marker), 'слова на маркере').toBeGreaterThanOrEqual(4.5);
+      for (const colour of [root.tint, root.red, root.green]) expect(contrast(colour, root.bg), colour).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(root.tint, root.surface), root.tint).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(veritas.ink, veritas.marker), 'слова на маркере Veritas').toBeGreaterThanOrEqual(4.5);
+      for (const colour of [veritas.ink, veritas.muted, veritas.red]) expect(contrast(colour, veritas.surface), colour).toBeGreaterThanOrEqual(4.5);
     });
   }
 

@@ -2,6 +2,8 @@
 :root{
   --bg:#E9EDEF; --surface:#F8FAFA; --ink:#14181B; --muted:#4D565C; --line:#BCC5CA;
   --accent:#DBA92F; --accent-ink:#14181B;
+  --tint:#78570A; /* the accent as small letters: 4.5:1 or more on --bg and --surface */
+  --marker:#E6BE5C; /* under words of --ink */
   --danger:#B23A0E; /* error text: 4.5:1 or more on --surface, as are the dark theme's */
   --red:#C23B2B; --orange:#C4621B; --yellow:#8E7415; --green:#1C7349;
   --radius:4px; --gutter:clamp(18px,4.4vw,72px); --gap:clamp(68px,7.5vw,108px); --bar:68px;
@@ -16,7 +18,7 @@
 }
 html[data-theme="dark"]{
   --bg:#0F1214; --surface:#1A1F22; --ink:#EDF1F2; --muted:#A3ADB3; --line:#343C41;
-  --accent:#E0B040;
+  --accent:#E0B040; --tint:#E0B040; --marker:#6B5523;
   --danger:#FF9466; --red:#F0705E; --orange:#EE9450; --yellow:#D3B94A; --green:#55BD8A;
   color-scheme:dark;
 }

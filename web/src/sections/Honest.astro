@@ -1,44 +1,52 @@
 ---
+import { Picture } from 'astro:assets';
+import photo from '../assets/img/about.jpg';
 import { pageContent } from '../i18n/content';
 
-const t = pageContent(Astro.url).honest;
+// The source is 1216px wide, which caps what we can serve.
+const photoSizes = '(max-width: 860px) 130vw, 88vw';
+const content = pageContent(Astro.url);
+const t = content.honest;
 ---
-<section class="block" id="honest">
-  <div class="wrap">
-    <p class="label"><b>05</b>{t.label}</p>
+<section class="honest" id="honest">
+  <div class="say">
     <h2 set:html={t.titleHtml}></h2>
     {t.subs.map((sub) => <p class="sub">{sub}</p>)}
-    <div class="cta-row"><a href="#book" class="btn btn-primary" data-book="start">{t.cta}</a></div>
-    <div class="fit">
-      <div class="col yes">
-        <h3>{t.yesTitle}</h3>
-        <ul>
-          {t.yes.map((item) => <li>{item}</li>)}
-        </ul>
-      </div>
-      <div class="col no">
-        <h3>{t.noTitle}</h3>
-        <ul>
-          {t.no.map((item) => <li>{item}</li>)}
-        </ul>
-      </div>
+    <div class="cta-row"><a href="#book" class="btn" data-book="start">{t.cta}</a></div>
+  </div>
+  <figure><Picture src={photo} alt={content.about.photoAlt} formats={['avif', 'webp']} widths={[700, 1216]} sizes={photoSizes} /></figure>
+  <div class="fit">
+    <div>
+      <h3>{t.yesTitle}</h3>
+      <ul>{t.yes.map((item) => <li>{item}</li>)}</ul>
     </div>
-    <p class="note">{t.note}</p>
+    <div>
+      <h3>{t.noTitle}</h3>
+      <ul>{t.no.map((item) => <li>{item}</li>)}</ul>
+      <p>{t.note}</p>
+    </div>
   </div>
 </section>
 
 <style>
-.fit{display:grid;grid-template-columns:1.2fr 1fr;gap:20px;margin-top:44px}
-.fit>*{min-width:0}
-.fit .col{border-radius:20px;padding:32px;border:1px solid var(--line);background:var(--surface)}
-.fit .col.no{background:transparent;border-style:dashed}
-.fit h3{margin:0 0 18px;font-size:20px}
-.fit ul{list-style:none;padding:0;margin:0;display:grid;gap:14px}
-.fit li{display:grid;grid-template-columns:24px 1fr;gap:8px;font-size:16px;line-height:1.5}
-.fit .yes li::before{content:"✓";color:var(--green);font-weight:800}
-.fit .no li::before{content:"×";color:var(--red);font-weight:800;font-size:19px;line-height:1.25}
+.honest{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);--ink:#14181B;--bg:#F8FAFA;background:var(--accent);color:var(--ink);margin-block-end:var(--gap)}
+.say{padding:clamp(44px,5.5vw,88px) clamp(24px,4vw,64px) clamp(36px,4vw,60px) var(--edge);align-self:center}
+h2{font-size:clamp(52px,6.2vw,104px)}
+:lang(ka) h2{font-size:clamp(32px,4.2vw,68px)}
+.sub{margin-top:22px;font-size:21px;line-height:1.42;max-width:30em}
+.sub + .sub{margin-top:.7em}
+.btn{background:var(--ink);color:var(--bg)}
+.btn:hover{background:var(--bg);color:var(--ink)}
+figure{margin:0;position:relative;min-height:clamp(380px,42vw,640px)}
+figure :global(img){position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:52% 0}
+.fit{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:30px clamp(30px,5vw,80px);padding:clamp(34px,4vw,60px) var(--edge) clamp(44px,5vw,76px)}
+h3{font-size:24px}
+ul{margin:12px 0 0;padding-inline-start:1.1em}
+li + li{margin-top:6px}
+.fit p{margin-top:14px}
 
-@media (max-width:1000px){
-  .fit{grid-template-columns:1fr}
+@media (max-width:860px){
+  .honest,.fit{grid-template-columns:minmax(0,1fr)}
+  figure{order:-1;min-height:0;height:64vw}
 }
 </style>

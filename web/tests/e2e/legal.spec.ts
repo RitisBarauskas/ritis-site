@@ -90,7 +90,7 @@ for (const locale of Object.keys(SITES)) {
       await page.goto(home);
       await page.locator('main [data-book="start"]').first().click();
 
-      const links = await page.locator('#book .paid-only a').evaluateAll((all) => all.map((a) => a.getAttribute('href')));
+      const links = await page.locator('#book label.consent a').evaluateAll((all) => all.map((a) => a.getAttribute('href')));
 
       expect(links).toEqual([offerOf(locale), pages[2][1], refundOf(locale)]);
     });
@@ -109,7 +109,7 @@ for (const locale of Object.keys(SITES)) {
       await page.goto(offerOf(locale));
       const offer = text(await page.locator('main').textContent());
       await page.goto(home);
-      // The two boxes the customer ticks; the email field beside them is not part of the offer.
+      // The two boxes the customer ticks are part of the offer.
       const checkboxes = (await page.locator('#book label.consent').allTextContents()).map(text);
 
       const hash = createHash('sha256').update([offer, ...checkboxes].join('\n')).digest('hex');

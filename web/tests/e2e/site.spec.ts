@@ -26,7 +26,8 @@ test.describe('страница', () => {
       expect(errors).toEqual([]);
     });
 
-    for (const width of [390, 820, 1024, 1440]) {
+    // 667 is a phone on its side; from 1241 on the header has the sections too.
+    for (const width of [360, 390, 667, 820, 1241, 1440]) {
       test(`[${locale}] не даёт горизонтальной прокрутки на ширине ${width} ни на одной вкладке демо`, async ({ page }) => {
         await page.setViewportSize({ width, height: 900 });
         await page.goto(home);
@@ -48,17 +49,10 @@ test.describe('страница', () => {
 
           const clipped = await page.evaluate(() => {
             const found: string[] = [];
-            // Code scrolls inside its own box; an open question's "+" turns by 45° and pokes out by design.
+            // Code scrolls inside its own box; a photo is cropped by its frame.
             for (const el of document.querySelectorAll('header *, main *, footer *')) {
-              if (el.closest('pre, details') || el.matches('.faq') || getComputedStyle(el).overflowX !== 'visible') continue;
+              if (el.closest('pre, figure > :not(figcaption)') || getComputedStyle(el).overflowX !== 'visible') continue;
               if (el.clientWidth > 0 && el.scrollWidth > el.clientWidth + 1) found.push(el.outerHTML.slice(0, 80));
-            }
-            // The questions themselves: no line of one may run past its row.
-            for (const question of document.querySelectorAll('#faq summary')) {
-              const range = document.createRange();
-              range.selectNodeContents(question);
-              const edge = question.getBoundingClientRect().right;
-              if ([...range.getClientRects()].some((line) => line.right > edge + 1)) found.push(question.outerHTML.slice(0, 80));
             }
             return found;
           });
@@ -71,13 +65,17 @@ test.describe('страница', () => {
         await page.setViewportSize({ width, height: 900 });
         await page.goto(home);
 
-        // Wrapped links or buttons stand taller than the bar or stick out of it.
+        // Wrapped links or buttons stand taller than the bar, whose height is fixed, or stick out
+        // into its margins.
         const clipped = await page.locator('header.nav .nav-in > *:visible, header.nav .nav-in > * > *:visible').evaluateAll((all) => {
-          const bar = document.querySelector('header.nav .nav-in')!.getBoundingClientRect();
+          const inner = document.querySelector('header.nav .nav-in')!;
+          const bar = inner.getBoundingClientRect();
+          const { paddingLeft, paddingRight } = getComputedStyle(inner);
+          const [left, right] = [bar.left + parseFloat(paddingLeft), bar.right - parseFloat(paddingRight)];
           return all
             .filter((el) => {
               const box = el.getBoundingClientRect();
-              return box.top < bar.top || box.bottom > bar.bottom || box.left < bar.left - 1 || box.right > bar.right + 1;
+              return box.top < bar.top || box.bottom > bar.bottom || box.left < left - 1 || box.right > right + 1;
             })
             .map((el) => el.outerHTML.slice(0, 60));
         });
@@ -117,27 +115,69 @@ test.describe('страница', () => {
     expect(unsafe).toEqual([]);
   });
 
+  for (const [locale, home] of Object.entries(HOMES)) {
+    test(`[${locale}] называет автора полным именем и ведёт в Veritas`, async ({ page }) => {
+      await page.goto(home);
+
+      const name = { ru: 'Ритис Бараускас', ka: 'რიტის ბარაუსკასი', en: 'Ritis Barauskas' }[locale]!;
+      await expect(page.locator('header .name')).toHaveText(name);
+      await expect(page.locator('#about h2')).toContainText(name);
+      await expect(page).toHaveTitle(new RegExp(`^${name} `));
+      await expect(page.locator('main a[href="https://veritas.ritis.dev"]')).toBeVisible();
+    });
+  }
+
   test('обещает только те способы оплаты, что подключены', async ({ page }) => {
     await page.goto('/');
 
-    await expect(page.locator('.paychips span')).toHaveText(['Карта российского банка · ₽', 'Зарубежная карта · €']);
+    await expect(page.locator('#help .payment')).toHaveText(/^Картой российского банка платите в рублях, зарубежной в евро\./);
     // Lava's checkout pays by card unless asked for another method, and the site asks for none;
     // card brands are not named either, as Lava does not list them.
     const text = await page.locator('body').textContent();
     expect(text).not.toMatch(/«Мир»|СБП|Visa|Mastercard/);
   });
 
-  for (const [home, methods] of [
-    ['/en/', ['Bank card · €']],
-    ['/ka/', ['საბანკო გადარიცხვა · ₾']],
+  for (const [home, method] of [
+    ['/en/', /^Payment in euros by bank card\./],
+    ['/ka/', /^გადახდა ლარში, საბანკო გადარიცხვით/],
   ] as const) {
     test(`${home}: способы оплаты этого языка`, async ({ page }) => {
       await page.goto(home);
 
-      await expect(page.locator('.paychips span')).toHaveText([...methods]);
+      await expect(page.locator('#help .payment')).toHaveText(method);
       expect(await page.locator('body').textContent()).not.toMatch(/Visa|Mastercard/);
     });
   }
+
+  test('фото не растёт вместе с текстом: слова остаются на стене', async ({ page }) => {
+    await page.setViewportSize({ width: 1181, height: 900 });
+    await page.goto('/');
+    const height = (selector: string) => page.locator(selector).evaluate((el) => Math.round(el.getBoundingClientRect().height));
+    const usual = await height('.hero img');
+
+    await page.addStyleTag({ content: '.hero .lead{line-height:3!important}' });
+
+    expect(await height('.hero')).toBeGreaterThan(usual + 40);
+    expect(await height('.hero img')).toBe(usual);
+  });
+
+  test('на низком экране панели не закрывают текст', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 400 });
+    await page.goto('/#help');
+
+    await expect(page.locator('#help h2')).toBeInViewport();
+    await expect(page.locator('header.nav')).not.toBeInViewport();
+    await expect(page.locator('.mbar')).not.toBeInViewport();
+  });
+
+  test('цена читается вслух после названия того, за что она', async ({ page }) => {
+    await page.goto('/');
+
+    const orders = await page.locator('#help article').evaluateAll((articles) =>
+      articles.map((article) => [...article.children].map((part) => part.localName + part.className.replace(/astro-\S+/, '').trim())));
+
+    expect(orders).toEqual(Array(4).fill(['h3', 'divprice', 'divwhat']));
+  });
 
   // Raw textContent: toHaveText would normalise a non-breaking space into a plain one.
   const PRICES: Record<string, string[]> = {
@@ -155,13 +195,25 @@ test.describe('страница', () => {
 });
 
 test.describe('тема', () => {
-  test('по умолчанию тёмная', async ({ page }) => {
+  for (const scheme of ['light', 'dark'] as const) {
+    test(`без выбора — как в системе: ${scheme}`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.goto('/');
+
+      await expect(page.locator('html')).toHaveAttribute('data-theme', scheme);
+    });
+  }
+
+  test('система сменила тему при открытой странице: без выбора страница идёт за ней', async ({ page }) => {
+    await page.emulateMedia({ colorScheme: 'light' });
     await page.goto('/');
+    await page.emulateMedia({ colorScheme: 'dark' });
 
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   });
 
   test('переключатель включает светлую и запоминает её после перезагрузки', async ({ page }) => {
+    await page.emulateMedia({ colorScheme: 'dark' });
     await page.goto('/');
     await page.getByRole('button', { name: 'Сменить тему' }).click();
 
@@ -170,7 +222,44 @@ test.describe('тема', () => {
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   });
 
+  test('сохранённая тёмная тема сильнее светлой системы', async ({ page }) => {
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.addInitScript(() => localStorage.setItem('ritis-theme', 'dark'));
+
+    await page.goto('/');
+
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  });
+
+  test('с закрытым хранилищем тема берётся из системы и всё равно переключается', async ({ page }) => {
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await page.addInitScript(() => {
+      Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('denied', 'SecurityError'); } });
+    });
+    const errors = await collectErrors(page);
+
+    await page.goto('/');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await page.getByRole('button', { name: 'Сменить тему' }).click();
+
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    // The system goes round once: what was chosen on this visit stays. Each turn is waited for: the
+    // page hears of it with a frame, and before that its theme is the chosen one whatever it does.
+    await page.evaluate(() => {
+      matchMedia('(prefers-color-scheme: dark)').addEventListener('change', ({ matches }) => {
+        document.documentElement.dataset.heard = matches ? 'dark' : 'light';
+      });
+    });
+    for (const colorScheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme });
+      await expect(page.locator('html')).toHaveAttribute('data-heard', colorScheme);
+    }
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    expect(errors).toEqual([]);
+  });
+
   test('сохранённая светлая тема применяется до отрисовки тела страницы', async ({ page }) => {
+    await page.emulateMedia({ colorScheme: 'dark' });
     await page.addInitScript(() => {
       localStorage.setItem('ritis-theme', 'light');
       // Init scripts run before <html> exists, so watch the whole document for <body> to appear.
@@ -242,7 +331,6 @@ test.describe('окно брони', () => {
     ['foundation', 'Фундамент: от идеи до репозитория'],
     ['launch', 'Подготовка к запуску'],
     ['subscription', 'Разработка по подписке'],
-    ['teardown', 'Бесплатный разбор в ролике'],
   ];
 
   for (const [format, label] of triggers) {
@@ -295,14 +383,6 @@ test.describe('окно брони', () => {
     await expect(page).toHaveURL('/');
   });
 
-  test('бесплатный разбор не просит оплату', async ({ page }) => {
-    await page.goto('/');
-
-    await page.locator('main [data-book="teardown"]').click();
-
-    await expect(page.locator('#book [data-pay-in]:visible')).toHaveText(['Отправить заявку →']);
-  });
-
   for (const [locale, home] of Object.entries(HOMES)) {
     test(`[${locale}] на ширине 390 содержимое окна не вылезает за его края`, async ({ page }) => {
       await page.setViewportSize({ width: 390, height: 844 });
@@ -326,19 +406,5 @@ test.describe('окно брони', () => {
     await page.mouse.click(5, 5);
 
     await expect(page.locator('#book')).not.toHaveAttribute('open');
-  });
-});
-
-test.describe('лист ожидания Veritas (заглушка)', () => {
-  test('отправка очищает форму и показывает сообщение', async ({ page }) => {
-    await page.goto('/');
-    const form = page.locator('#waitlist');
-    await form.getByLabel('Ссылка на репозиторий').fill('https://github.com/example/repo');
-    await form.getByLabel('Почта').fill('test@example.com');
-
-    await form.getByRole('button', { name: 'В лист ожидания' }).click();
-
-    await expect(form.getByLabel('Почта')).toHaveValue('');
-    await expect(page.locator('#toast')).toHaveText(/лист ожидания/);
   });
 });

@@ -71,7 +71,7 @@ for (const [locale, { foreign, own }] of Object.entries(SCRIPTS)) {
       await page.locator('main [data-book="start"]').first().click();
 
       const found: string[] = [];
-      for (const format of ['start', 'foundation', 'launch', 'subscription', 'teardown']) {
+      for (const format of ['start', 'foundation', 'launch', 'subscription']) {
         await page.locator('#format').selectOption(format);
         found.push(...(await textsMatching(page, foreign)));
       }
@@ -145,7 +145,7 @@ test.describe('бронь на английском', () => {
     await page.locator(`main [data-book="${format}"]`).first().click();
     await page.locator('#book [name="name"]').fill('Test');
     await page.locator('#book [name="contact"]').fill('test@example.com');
-    if (format !== 'teardown') await page.locator('#email').fill('buyer@example.com');
+    await page.locator('#email').fill('buyer@example.com');
   }
 
   test('окно говорит, сколько и за что платить, и объясняет сбой на языке страницы', async ({ page }) => {
@@ -193,13 +193,5 @@ test.describe('бронь на английском', () => {
     await page.locator('#book [name="contact"]').press('Enter');
 
     expect((await sent).postDataJSON()).toMatchObject({ language: 'en', currency: 'EUR' });
-  });
-
-  test('бесплатный разбор отвечает на языке страницы', async ({ page }) => {
-    await openEnglishDialog(page, 'teardown');
-
-    await page.getByRole('button', { name: 'Send the request →' }).click();
-
-    await expect(page.locator('#toast')).toHaveText('Demo: the teardown request would go to my Telegram.');
   });
 });

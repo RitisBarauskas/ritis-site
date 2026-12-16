@@ -9,12 +9,12 @@ const path = withoutLocale(Astro.url.pathname);
 ---
 <header class="nav">
   <div class="wrap nav-in">
-    <a class="logo" href={`${home}#top`} aria-label="ritis.dev">ritis<span class="dot">.</span><small>do it right</small></a>
+    <a class="name" href={`${home}#top`}>{t.name}</a>
     <nav class="nav-links" aria-label={t.label}>
+      <a href={`${home}#about`}>{t.about}</a>
       <a href={`${home}#ask`}>{t.ask}</a>
       <a href={`${home}#models`}>{t.models}</a>
       <a href={`${home}#help`}>{t.help}</a>
-      <a href={`${home}#about`}>{t.about}</a>
     </nav>
     <div class="nav-tools">
       <nav class="langs" aria-label={t.languages}>
@@ -27,8 +27,8 @@ const path = withoutLocale(Astro.url.pathname);
       <script is:inline>
         for (const a of document.querySelectorAll('[data-lang-switch]')) a.href = a.pathname + location.search + location.hash;
       </script>
-      <button type="button" class="icon-btn" id="theme" aria-label={t.theme}>◐</button>
-      <a href="#book" class="btn btn-primary btn-sm" data-book="start">{t.cta}</a>
+      <button type="button" class="theme" id="theme" aria-label={t.theme}></button>
+      <a href="#book" class="btn btn-primary" data-book="start">{t.cta}</a>
     </div>
   </div>
 </header>
@@ -39,7 +39,7 @@ const path = withoutLocale(Astro.url.pathname);
   const root = document.documentElement;
   byId('theme', HTMLButtonElement).addEventListener('click', () => {
     const next = root.dataset.theme === 'dark' ? 'light' : 'dark';
-    root.dataset.theme = next;
+    root.dataset.theme = root.dataset.chosen = next;
     try {
       localStorage.setItem('ritis-theme', next);
     } catch {
@@ -56,25 +56,42 @@ const path = withoutLocale(Astro.url.pathname);
 </script>
 
 <style>
-.nav{position:sticky;top:0;z-index:50;background:color-mix(in srgb,var(--bg) 86%,transparent);backdrop-filter:saturate(1.4) blur(10px);-webkit-backdrop-filter:saturate(1.4) blur(10px);border-block-end:1px solid var(--line)}
-.nav-in{display:flex;align-items:center;gap:20px;height:66px}
-.logo{display:flex;align-items:baseline;gap:10px;text-decoration:none;font-weight:800;font-size:23px;letter-spacing:-.03em}
-.logo .dot{color:var(--accent)}
-.logo small{font-family:var(--mono);font-size:11px;font-weight:500;color:var(--muted);letter-spacing:.1em;text-transform:uppercase}
+.nav{position:sticky;top:0;z-index:50;background:var(--bg)}
+.nav-in{display:flex;align-items:center;gap:30px;height:var(--bar)}
+.name{font:800 30px/1 var(--display);text-decoration:none;white-space:nowrap}
+:lang(ka) .name{font-size:21px;font-stretch:62.5%}
 .nav-links{display:flex;gap:24px;margin-inline-start:auto}
-.nav-links a{text-decoration:none;font-size:15px;color:var(--muted);font-weight:600;transition:color .15s}
-.nav-links a:hover{color:var(--ink)}
-.nav-tools{display:flex;align-items:center;gap:10px}
-.langs{display:flex;gap:2px;font:600 12px/1 var(--mono)}
-.langs a{padding:7px 6px;border-radius:7px;text-decoration:none;color:var(--muted)}
+.nav-links a{font-size:17px;text-decoration:none;white-space:nowrap}
+.nav-links a:hover{text-decoration:underline}
+.nav-tools{display:flex;align-items:center;gap:8px}
+.langs{display:flex;font-size:15px}
+.langs a{padding:8px 7px;text-decoration:none;color:var(--muted)}
 .langs a:hover{color:var(--ink)}
-.langs a[aria-current="page"]{color:var(--ink);background:var(--accent-soft)}
+.langs a[aria-current="page"]{color:var(--ink);font-weight:800}
+.btn{margin-inline-start:8px;padding:9px 16px;font-size:17px;white-space:nowrap}
+/* Georgian words are the longest. */
+:lang(ka) :is(.btn,.nav-links a){font-stretch:62.5%}
+:lang(ka) .btn{padding-inline:10px}
+/* Half of it is dark, half is light: what the button changes. */
+.theme{display:grid;place-items:center;width:36px;height:36px;padding:0;border:0;background:none;color:inherit;cursor:pointer}
+.theme::before{content:"";width:18px;height:18px;border:2px solid;border-inline-start-width:9px}
 
-@media (max-width:1000px){
+@media (max-width:1240px){
   .nav-links{display:none}
   .nav-tools{margin-inline-start:auto}
 }
+/* A phone has the same button at the bottom, under the thumb. */
 @media (max-width:640px){
-  .nav-tools .btn{display:none}
+  .nav-in{gap:12px}
+  .btn{display:none}
+}
+/* As for the bar at the bottom (Base.astro). */
+@media (max-height:420px){
+  .nav{position:static}
+}
+@media (max-width:380px){
+  .name{font-size:25px}
+  :lang(ka) .name{font-size:17px}
+  .langs a{padding-inline:5px}
 }
 </style>

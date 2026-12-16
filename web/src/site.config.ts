@@ -4,8 +4,7 @@ import type { Locale } from './i18n/locales';
 
 const NBSP = String.fromCharCode(0xa0); // non-breaking space
 
-type BookingFormat = 'start' | 'launch' | 'foundation' | 'subscription' | 'teardown';
-export type PaidFormat = Exclude<BookingFormat, 'teardown'>;
+export type PaidFormat = 'start' | 'launch' | 'foundation' | 'subscription';
 
 type Minor = Record<string, number>; // by currency
 type CatalogFormat = { price_minor?: Minor; starts_with?: string; from_minor?: Minor; per?: string };
@@ -121,6 +120,7 @@ export const links = {
   youtube: 'https://www.youtube.com/@ritisdoit',
   telegram: 'https://t.me/ritisdoit',
   email: 'hello@ritis.dev',
+  veritas: 'https://veritas.ritis.dev',
 } as const;
 
 /** The party to the offer; its name in each language is in the content of that language. */

@@ -1,16 +1,20 @@
+/* Colours come from the photographs: the wall behind the portrait, the mustard sweater on it. */
 :root{
-  --bg:#F5F1EA; --surface:#FFFFFF; --ink:#151412; --muted:#6A655D; --line:#E3DDD2; --grid:rgba(21,20,18,.06);
-  --accent:#E2A32B; --accent-ink:#151412; --accent-soft:#F6E7C6;
-  --danger:#C2410C; /* error text: 4.5:1 or more on --surface, as are the dark theme's */
-  --red:#C8402F; --orange:#D9772B; --yellow:#B8952A; --green:#2FA36B;
-  --code-bg:#17161A; --code-ink:#ECE8E1; --code-muted:#8C877E;
-  --radius:16px; --maxw:1160px;
+  --bg:#E9EDEF; --surface:#F8FAFA; --ink:#14181B; --muted:#4D565C; --line:#BCC5CA;
+  --accent:#DBA92F; --accent-ink:#14181B;
+  --danger:#B23A0E; /* error text: 4.5:1 or more on --surface, as are the dark theme's */
+  --red:#C23B2B; --orange:#C4621B; --yellow:#8E7415; --green:#1C7349;
+  --radius:4px; --gutter:clamp(18px,4.4vw,72px); --gap:clamp(84px,10vw,150px); --bar:68px;
+  /* Where the text of a full-width section starts: in line with .wrap. `main` is the container. */
+  --edge:max(var(--gutter),calc(50cqi - 720px + var(--gutter)));
   --mono:"JetBrains Mono Variable","Noto Sans Georgian Variable",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
-  --sans:"Manrope Variable","Noto Sans Georgian Variable",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --sans:"Sofia Sans Variable","Noto Sans Georgian Variable",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --display:"Sofia Sans Extra Condensed Variable","Noto Sans Georgian Variable","Arial Narrow",sans-serif;
   color-scheme:light;
 }
 html[data-theme="dark"]{
-  --bg:#121110; --surface:#1B1A18; --ink:#EEEAE3; --muted:#A39D93; --line:#2D2B27; --grid:rgba(238,234,227,.05);
-  --accent:#E9AE3A; --accent-ink:#151412; --accent-soft:#3B2F15; --danger:#FB923C;
-  --code-bg:#0C0B0D; color-scheme:dark;
+  --bg:#0F1214; --surface:#1A1F22; --ink:#EDF1F2; --muted:#A3ADB3; --line:#343C41;
+  --accent:#E0B040;
+  --danger:#FF9466; --red:#F0705E; --orange:#EE9450; --yellow:#D3B94A; --green:#55BD8A;
+  color-scheme:dark;
 }

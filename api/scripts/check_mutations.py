@@ -1,6 +1,10 @@
 """Prove that the tests can fail: break each key rule and expect its own test to catch it.
 
-Run from api/: uv run python scripts/check_mutations.py
+Run from api/: uv run python scripts/check_mutations.py [--shard I/N]
+
+With `--shard I/N` only every N-th mutation from the I-th (counting from 0) runs, so that N
+machines share the work; together they run every mutation once. The whole suite, which must be
+green without mutations, is run by the first of them, for all.
 
 A mutant counts as caught only when its named test runs and fails: pytest reports failures and
 no errors. A mutant that does not import, or breaks a fixture, is reported as broken, not as
@@ -12,6 +16,7 @@ by the next one.
 
 from __future__ import annotations
 
+import argparse
 import base64
 import json
 import os
@@ -1726,7 +1731,21 @@ def verdict(code: int, summary: str) -> str:
     return f"BROKEN (exit {code})"
 
 
+def shard(value: str) -> tuple[int, int]:
+    index, _, count = value.partition("/")
+    try:
+        place, total = int(index), int(count)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError("a shard is I/N, I from 0 to N - 1") from error
+    if not 0 <= place < total:
+        raise argparse.ArgumentTypeError("a shard is I/N, I from 0 to N - 1")
+    return place, total
+
+
 def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--shard", type=shard, default=(0, 1), metavar="I/N")
+    place, total = parser.parse_args().shard
     restore_interrupted_run()
     if not os.environ.get("FIRESTORE_EMULATOR_HOST"):
         print("start the Firestore emulator and set FIRESTORE_EMULATOR_HOST (api/README.md)")
@@ -1740,11 +1759,12 @@ def main() -> int:
         print(f"{mutation.file}: fragment not found exactly once: {mutation.original!r}")
     if stale:
         return 1
-    if run("not live", "not live")[0] != 0:
+    if place == 0 and run("not live", "not live")[0] != 0:
         print("the suite is not green without mutations; fix that first")
         return 1
+    mine = list(enumerate(MUTATIONS, 1))[place::total]
     survived = []
-    for number, mutation in enumerate(MUTATIONS, 1):
+    for number, mutation in mine:
         original = mutation.apply()
         try:
             outcome = verdict(*run(mutation.caught_by, mutation.marks))
@@ -1753,7 +1773,7 @@ def main() -> int:
         print(f"{number:2} {outcome:<14} {mutation.file}: {mutation.caught_by}")
         if outcome != "caught":
             survived.append(mutation)
-    print(f"{len(MUTATIONS) - len(survived)}/{len(MUTATIONS)} caught")
+    print(f"{len(mine) - len(survived)}/{len(mine)} caught")
     return 1 if survived else 0
 
 

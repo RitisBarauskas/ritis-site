@@ -1,19 +1,20 @@
 ---
 import { pageContent } from '../i18n/content';
+import { links } from '../site.config';
 
 const t = pageContent(Astro.url).ask;
 ---
 <section class="block" id="ask">
   <div class="wrap">
-    <p class="label"><b>02</b>{t.label}</p>
-    <h2 set:html={t.titleHtml}></h2>
-    <p class="sub">{t.sub}</p>
+    <div class="open">
+      <h2 set:html={t.titleHtml}></h2>
+      <p>{t.sub}</p>
+    </div>
     <div class="ask">
       <div class="code" aria-label={t.codeLabel}>
-        <div class="code-head"><span class="dots"><i></i><i></i><i></i></span><span>payments/webhooks.py</span><span class="gen">{t.generated}</span></div>
+        <p class="file">payments/webhooks.py</p>
 <pre><span class="ln" data-n="1"><span class="t-f">@app.post</span>(<span class="t-s">"/webhooks/payment"</span>)</span><span class="ln" data-n="2"><span class="t-k">async def</span> <span class="t-f">payment_webhook</span>(event: <span class="t-t">dict</span>):</span><span class="ln" data-n="3">    order = <span class="t-k">await</span> orders.get(event[<span class="t-s">"order_id"</span>])</span><span class="ln" data-n="4">    order.paid += event[<span class="t-s">"amount"</span>]</span><span class="ln" data-n="5">    <span class="t-k">await</span> orders.save(order)</span><span class="ln" data-n="6">    <span class="t-k">return</span> &#123;<span class="t-s">"ok"</span>: <span class="t-k">True</span>&#125;</span></pre>
-        <div class="code-foot"><span>✓ tests passed</span><span>✓ lint passed</span></div>
-        <div class="code-cap">{t.codeCaption}</div>
+        <p class="code-cap">{t.codeCaption}</p>
       </div>
       <div>
         <div class="tabs" role="tablist" aria-label={t.tabsLabel}>
@@ -23,53 +24,54 @@ const t = pageContent(Astro.url).ask;
         </div>
         <div role="tabpanel" id="panel-naive" aria-labelledby="tab-naive">
           <div class="msg you"><span class="who">{t.you}</span><p>{t.naive.question}</p></div>
-          <div class="msg ai"><span class="who">{t.ai}</span><p>{t.naive.answer}</p></div>
-          <p class="verdict bad">{t.naive.verdict}</p>
+          <div class="msg"><span class="who">{t.ai}</span><p>{t.naive.answer}</p></div>
+          <p class="verdict">{t.naive.verdict}</p>
         </div>
         <div role="tabpanel" id="panel-pro" aria-labelledby="tab-pro" hidden>
           <div class="msg you"><span class="who">{t.me}</span><p class="prompt-text">{t.pro.prompt}</p></div>
-          <div class="msg ai"><span class="who">{t.ai}</span><p>{t.pro.intro}</p>
+          <div class="msg"><span class="who">{t.ai}</span><p>{t.pro.intro}</p>
             <div class="findings">
               {t.pro.findings.map((finding) => (
                 <button class="cmt" data-lines={finding.lines} type="button"><span class={`sev ${finding.sev}`}></span><span><span class="meta">{finding.meta}</span><span class="cmt-text">{finding.text}</span></span></button>
               ))}
             </div>
           </div>
-          <p class="verdict good">{t.pro.verdict}</p>
+          <p class="verdict">{t.pro.verdict}</p>
           <button type="button" class="next" data-next="tab-real">{t.pro.next}</button>
         </div>
         <div role="tabpanel" id="panel-real" aria-labelledby="tab-real" hidden>
           <div class="confess">
-            <p class="pre">{t.real.preface}</p>
+            <p class="quiet">{t.real.preface}</p>
             <p set:html={t.real.confessHtml}></p>
             <p>{t.real.text}</p>
           </div>
           <p class="rules-cap">{t.real.rulesCaption}</p>
-<pre class="rules small" set:html={t.real.rulesHtml}></pre>
-          <div class="msg you"><span class="who">{t.me}</span><p>{t.real.request}</p></div>
-          <div class="msg ai"><span class="who">{t.real.aiWho}</span><p>{t.real.intro}</p>
+<pre class="rules" set:html={t.real.rulesHtml}></pre>
+          <div class="msg you"><span class="who">{t.tell}</span><p>{t.real.request}</p></div>
+          <div class="msg"><span class="who">{t.ai}</span><p>{t.real.intro}</p>
             <div class="findings">
               {t.real.findings.map((finding) => (
                 <button class="cmt" data-lines={finding.lines} type="button"><span class="sev g"></span><span><span class="meta">{finding.meta}</span><span class="cmt-text">{finding.text}</span></span></button>
               ))}
             </div>
           </div>
-          <p class="verdict good">{t.real.verdict}</p>
+          <p class="verdict">{t.real.verdict}</p>
         </div>
       </div>
     </div>
 
-    <p class="statement">{t.statement}</p>
-
-    <p class="mini-h">{t.whyTitle}</p>
-    <div class="cards3 why">
-      {t.why.map((card) => (
-        <article class="card">
-          <span class="k">{card.k}</span>
-          <h3>{card.title}</h3>
-          <p>{card.text}</p>
-        </article>
-      ))}
+    <div class="after">
+      <p class="statement">{t.statement}</p>
+      <div>
+        <h3>{t.whyTitle}</h3>
+        <dl>
+          {t.why.map((reason) => <dt>{reason.title}</dt><dd>{reason.text}</dd>)}
+        </dl>
+      </div>
+      <div class="try">
+        <p>{t.try.text}</p>
+        <a class="btn btn-ghost" href={links.veritas} hreflang="ru" target="_blank" rel="noopener">{t.try.link}</a>
+      </div>
     </div>
   </div>
 </section>
@@ -129,64 +131,62 @@ const t = pageContent(Astro.url).ask;
 </script>
 
 <style>
-.ask{display:grid;grid-template-columns:1fr 1fr;gap:22px;margin-top:44px;align-items:start}
+.open{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:24px clamp(30px,5vw,80px);align-items:end}
+.ask{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:40px clamp(30px,5vw,80px);margin-top:clamp(40px,5vw,72px);align-items:start}
 .ask>*{min-width:0}
-.code{background:var(--code-bg);color:var(--code-ink);border-radius:18px;overflow:hidden;font:400 14.5px/1.8 var(--mono);box-shadow:0 30px 60px -36px rgba(0,0,0,.6);position:sticky;top:90px}
-.code-head{display:flex;align-items:center;gap:12px;padding:13px 18px;border-block-end:1px solid rgba(255,255,255,.08);color:var(--code-muted);font-size:12px}
-.code-head .dots{display:flex;gap:6px}
-.code-head .dots i{width:10px;height:10px;border-radius:50%;background:#3A3842;display:block}
-.code-head .gen{margin-inline-start:auto;border:1px solid rgba(255,255,255,.14);border-radius:999px;padding:3px 9px}
-.code pre{margin:0;padding:16px 0;overflow-x:auto;font:inherit}
-.ln{display:block;padding-inline:18px 24px;position:relative;transition:background .2s;white-space:pre}
-.ln::before{content:attr(data-n);display:inline-block;width:2ch;margin-inline-end:20px;color:var(--code-muted);text-align:end}
-.ln.hl{background:rgba(226,163,43,.16)}
-.ln.hl::after{content:"";position:absolute;inset-block:0;inset-inline-start:0;width:3px;background:var(--accent)}
-.t-k{color:#D7A6FF}.t-s{color:#A9DFA0}.t-f{color:#8CC8FF}.t-t{color:#F5C27A}
-.code-foot{padding:12px 18px;border-block-start:1px solid rgba(255,255,255,.08);color:var(--code-muted);font-size:12px;display:flex;gap:16px;flex-wrap:wrap}
-.code-cap{padding:14px 18px 16px;border-block-start:1px solid rgba(255,255,255,.08);font:500 13px/1.5 var(--sans);color:var(--code-muted)}
-.tabs{display:inline-flex;flex-wrap:wrap;border:1px solid var(--line);border-radius:999px;padding:4px;gap:4px;background:var(--surface);margin-bottom:16px}
-.tabs button{border:0;background:transparent;color:var(--muted);font:700 14px/1 var(--sans);padding:11px 16px;border-radius:999px;cursor:pointer}
-.tabs button[aria-selected="true"]{background:var(--ink);color:var(--bg)}
-.msg{border-radius:16px;padding:16px 18px;margin-bottom:12px;font-size:15.5px;line-height:1.55}
-.msg .who{display:block;font:500 11px/1 var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin-bottom:8px}
-.msg.you{background:var(--accent-soft);margin-inline-start:36px;border-end-end-radius:4px}
-.msg.ai{background:var(--surface);border:1px solid var(--line);margin-inline-end:36px;border-end-start-radius:4px}
-.msg p{margin:0}
-.prompt-text{font:400 13.5px/1.65 var(--mono);white-space:pre-wrap;margin:0}
-.findings{display:grid;gap:8px;margin-top:12px}
-.cmt{text-align:start;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:12px 14px;cursor:pointer;font:inherit;color:inherit;display:grid;grid-template-columns:auto 1fr;gap:12px;transition:border-color .15s,box-shadow .15s}
-.cmt:hover{border-color:color-mix(in srgb,var(--accent) 60%,var(--line))}
-.cmt.active{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 25%,transparent)}
-.cmt .sev{width:11px;height:11px;border-radius:50%;margin-top:6px}
+
+/* ---------- the code ---------- */
+.code{position:sticky;top:calc(var(--bar) + 24px);border-block:2px solid var(--ink)}
+.file{font:500 14px/1 var(--mono);padding:14px 0;color:var(--muted)}
+.code pre{margin:0;padding-bottom:16px;overflow-x:auto;font:400 15.5px/1.85 var(--mono)}
+.ln{display:block;white-space:pre;padding-inline-end:16px}
+.ln::before{content:attr(data-n);display:inline-block;width:2ch;margin-inline-end:18px;color:var(--muted)}
+.ln.hl{background:var(--accent);color:var(--accent-ink)}
+.ln.hl::before,.ln.hl span{color:inherit}
+.t-k{font-weight:700}.t-s{color:var(--green)}.t-f,.t-t{color:inherit}
+.code-cap{border-block-start:1px solid var(--line);padding:14px 0 16px;font-size:17px;color:var(--muted)}
+
+/* ---------- three ways to ask ---------- */
+.tabs{display:flex;flex-wrap:wrap;gap:4px 24px;border-block-end:2px solid var(--ink);margin-bottom:22px}
+.tabs button{border:0;border-block-end:5px solid transparent;background:none;color:var(--muted);font:700 18px/1.2 var(--sans);padding:0 0 8px;cursor:pointer}
+.tabs button:hover{color:var(--ink)}
+.tabs button[aria-selected="true"]{color:var(--ink);border-color:var(--ink)}
+.msg{margin-bottom:20px}
+.msg .who{display:block;font-weight:700;margin-bottom:4px}
+.msg.you p{border-inline-start:5px solid var(--accent);padding-inline-start:16px}
+.prompt-text{font:400 15px/1.6 var(--mono);white-space:pre-wrap}
+.findings{margin-top:10px;border-block-start:1px solid var(--line)}
+.cmt{display:grid;grid-template-columns:12px minmax(0,1fr);gap:12px;width:100%;text-align:start;background:none;border:0;border-block-end:1px solid var(--line);padding:11px 0 12px;font:inherit;color:inherit;cursor:pointer}
+.cmt:hover .cmt-text,.cmt.active .cmt-text{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:.2em}
+.cmt.active .meta{color:var(--ink);font-weight:700}
+.sev{width:12px;height:12px;margin-top:6px}
 .sev.r{background:var(--red)}.sev.o{background:var(--orange)}.sev.y{background:var(--yellow)}.sev.g{background:var(--green)}
-.cmt .meta{font:500 11px/1.4 var(--mono);color:var(--muted);text-transform:uppercase;letter-spacing:.08em}
-.cmt-text{display:block;margin:3px 0 0;font-size:14.5px;line-height:1.5}
-.verdict{margin:4px 0 0;font-size:15.5px;font-weight:600;padding:14px 16px;border-radius:12px;line-height:1.45}
-.verdict.bad{background:color-mix(in srgb,var(--red) 13%,transparent)}
-.verdict.good{background:color-mix(in srgb,var(--green) 15%,transparent)}
-.statement{margin:48px 0 0;font-size:clamp(21px,2.1vw,27px);font-weight:700;line-height:1.35;letter-spacing:-.015em;max-width:44ch;border-inline-start:4px solid var(--accent);padding-inline-start:22px}
-.mini-h{font:600 13px/1 var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin:64px 0 0}
-.why{margin-top:20px}
-.why .card .k{background:transparent;padding:0;color:var(--muted)}
+.meta{font-size:16px;color:var(--muted)}
+.cmt-text{display:block;font-size:18px;line-height:1.4}
+.verdict{font-size:22px;font-weight:700;line-height:1.35}
+.next{margin-top:16px;background:none;border:0;padding:0;font:inherit;text-align:start;color:inherit;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:.18em;cursor:pointer}
+.next:hover{text-decoration-thickness:2px}
 
-/* tab 3: how it really works */
-.rules{background:var(--code-bg);color:var(--code-ink);border-radius:18px;padding:22px 24px;font:400 13.5px/1.8 var(--mono);white-space:pre-wrap;margin:0;box-shadow:0 30px 60px -36px rgba(0,0,0,.6)}
-.rules .h{color:#8CC8FF}.rules .c{color:var(--code-muted)}
-.rules.small{font-size:12.5px;line-height:1.75;padding:16px 18px;margin-bottom:12px}
-.confess{border:1px dashed color-mix(in srgb,var(--ink) 35%,var(--line));border-radius:16px;padding:18px 20px;margin-bottom:12px}
-.confess .pre{font:600 11px/1 var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin:0 0 10px}
-.confess p{margin:0;font-size:15.5px;line-height:1.55}
-.confess p + p:not(.pre){margin-top:8px}
-.rules-cap{font:500 11px/1.4 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:0 0 8px}
-.next{margin-top:10px;width:100%;text-align:start;background:transparent;border:1px solid var(--line);border-radius:12px;padding:13px 16px;font:700 15px/1.35 var(--sans);color:var(--ink);cursor:pointer;transition:border-color .15s}
-.next:hover{border-color:var(--ink)}
-:global(html[data-theme="dark"]) .code,:global(html[data-theme="dark"]) .rules{box-shadow:none;border:1px solid var(--line)}
+/* ---------- how it really works ---------- */
+.confess{margin-bottom:22px}
+.confess p + p{margin-top:.4em}
+.rules-cap{font-weight:700}
+.rules{background:var(--surface);border-radius:var(--radius);padding:18px 20px;margin:8px 0 22px;font:400 14.5px/1.7 var(--mono);white-space:pre-wrap}
+.rules :global(.h){font-weight:700}.rules :global(.c){color:var(--muted)}
 
-@media (max-width:1000px){
-  .ask{grid-template-columns:1fr}
+/* ---------- what follows from it ---------- */
+.after{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:54px clamp(30px,5vw,80px);margin-top:clamp(56px,7vw,104px)}
+.statement{font:800 clamp(30px,3.1vw,50px)/1.04 var(--display);text-wrap:balance}
+:lang(ka) .statement{font-size:clamp(23px,2.1vw,34px);line-height:1.25;font-stretch:62.5%}
+dl{margin:16px 0 0}
+dt{font-weight:700}
+dd{margin:0 0 14px;color:var(--muted)}
+.try{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:22px 48px;align-items:center;border-block-start:2px solid var(--ink);padding-top:26px}
+.try p{flex:1 1 30em;font-size:21px;line-height:1.42;max-width:44em}
+
+@media (max-width:860px){
+  .open,.ask,.after{grid-template-columns:minmax(0,1fr)}
   .code{position:static}
-}
-@media (max-width:640px){
-  .msg.you{margin-inline-start:16px}.msg.ai{margin-inline-end:16px}
+  .code pre{font-size:14px}
 }
 </style>

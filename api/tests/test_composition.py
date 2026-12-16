@@ -343,6 +343,30 @@ def test_every_format_a_booking_is_charged_as_needs_its_lava_offer() -> None:
         build_app(settings(lava_offers={"start": OFFERS["start"]}))
 
 
+def test_a_sale_of_another_service_is_no_error_of_ours(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    theirs = "00000000-0000-4000-8000-00000000000a"
+    monkeypatch.setenv("RITIS_LAVA_OTHER_PRODUCTS", json.dumps([theirs]))
+    with TestClient(build_app(settings())) as client:
+        logging.getLogger().addHandler(caplog.handler)  # build_app has put its own in
+        for product, errors in ((theirs, 0), (str(uuid.uuid4()), 1)):
+            notice = {
+                "eventType": "payment.success",
+                "contractId": str(uuid.uuid4()),
+                "product": {"id": product},
+            }
+            answer = client.post(NOTICE_PATH, json=notice, headers={"X-Api-Key": WEBHOOK_KEY})
+            assert answer.status_code == 200
+            assert sum(r.levelname == "ERROR" for r in caplog.records) == errors
+
+
+@pytest.mark.parametrize("product", ["84F4E31D-FBFF-486E-9E57-9C24653AD562", "84f4e31d"])
+def test_a_lava_product_is_a_uuid(product: str) -> None:
+    with pytest.raises(ValidationError, match="lava_other_products"):
+        settings(lava_other_products=[product])
+
+
 @pytest.mark.parametrize("offer", ["84F4E31D-FBFF-486E-9E57-9C24653AD562", "84f4e31d", "../x"])
 def test_a_lava_offer_is_a_uuid(offer: str) -> None:
     with pytest.raises(ValidationError, match="lava_offers"):

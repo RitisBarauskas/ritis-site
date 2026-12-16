@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import hmac
 import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import timedelta
 from enum import StrEnum
@@ -33,7 +33,7 @@ class LavaEvent(StrEnum):
     REFUNDED_IN_PART = "refunded_in_part"
     # The customer's bank disputes the charge.
     CHARGEBACK = "chargeback"
-    # Subscriptions and anything newer: nothing a booking holds.
+    # Subscriptions, anything newer, and what others of the account sell: nothing a booking holds.
     OTHER = "other"
 
 
@@ -57,16 +57,21 @@ NOTICE_READ_LAG = timedelta(hours=1)
 
 
 class LavaNotices:
-    def __init__(self, webhook_key: str) -> None:
+    def __init__(self, webhook_key: str, other_products: Iterable[str] = ()) -> None:
         if not webhook_key:
             # An empty key would let a notice without one through.
             raise ValueError("no webhook key")
         self._key = webhook_key.encode()
+        # Lava tells every address of all that its account sells. What others sell is named, not
+        # what we do: money for a product nobody named is still an error, not silence.
+        self._other_products = frozenset(other_products)
 
     def authentic(self, given_key: str | None) -> bool:
         return hmac.compare_digest((given_key or "").encode(), self._key)
 
     def read(self, payload: Mapping[str, Any]) -> Notice:
+        if _product(payload) in self._other_products:
+            return Notice(LavaEvent.OTHER, None)
         if "eventType" in payload:
             event = _event_type(payload["eventType"])
             if event not in _PAYMENT_EVENTS:
@@ -87,6 +92,17 @@ class LavaNotices:
         whole = data.get("refund_type") == "full"
         kind = LavaEvent.REFUNDED if whole else LavaEvent.REFUNDED_IN_PART
         return Notice(kind, payment_id, case_id)
+
+
+def _product(payload: Mapping[str, Any]) -> str | None:
+    """What was sold, if the notice says: a payment's at its top, the others' in their data."""
+    data = payload.get("data")
+    for holder, name in ((payload, "id"), (data, "product_id")):
+        product = holder.get("product") if isinstance(holder, Mapping) else None
+        sold = product.get(name) if isinstance(product, Mapping) else None
+        if isinstance(sold, str):
+            return sold.lower()
+    return None
 
 
 def _event_type(raw: object) -> str:

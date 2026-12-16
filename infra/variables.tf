@@ -52,6 +52,20 @@ variable "lava_offers" {
   }
 }
 
+variable "lava_other_products" {
+  description = "What other services sell through the same Lava account, by product id: Lava sends their notices here too, and they are left alone."
+  type        = set(string)
+  default     = []
+
+  validation {
+    condition = alltrue([
+      for product in var.lava_other_products :
+      can(regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", product))
+    ])
+    error_message = "A Lava product is a lowercase UUID."
+  }
+}
+
 variable "telegram_chat_id" {
   description = "The owner's chat with the site's bot, where notices go."
   type        = number

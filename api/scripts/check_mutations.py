@@ -952,6 +952,24 @@ MUTATIONS = [
     ),
     M(
         "adapters/lava/notices.py",
+        "if _product(payload) in self._other_products:",
+        "if False:",
+        "test_what_others_of_the_account_sell_is_left_alone",
+    ),
+    M(
+        "adapters/lava/notices.py",
+        '(data, "product_id")',
+        '(data, "id")',
+        "test_what_others_of_the_account_sell_is_left_alone",
+    ),
+    M(
+        "main.py",
+        "get_secret_value(), settings.lava_other_products\n",
+        "get_secret_value()\n",
+        "test_a_sale_of_another_service_is_no_error_of_ours",
+    ),
+    M(
+        "adapters/lava/notices.py",
         "if event not in _PAYMENT_EVENTS:",
         "if False:",
         "test_events_no_booking_holds_are_left_alone",

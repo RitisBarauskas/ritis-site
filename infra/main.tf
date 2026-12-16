@@ -220,6 +220,14 @@ resource "google_cloud_run_v2_service" "api" {
         name  = "RITIS_LAVA_OFFERS"
         value = jsonencode(var.lava_offers)
       }
+      # An image from before this setting refuses to start with it: only where it is needed.
+      dynamic "env" {
+        for_each = length(var.lava_other_products) > 0 ? [jsonencode(var.lava_other_products)] : []
+        content {
+          name  = "RITIS_LAVA_OTHER_PRODUCTS"
+          value = env.value
+        }
+      }
       env {
         name  = "RITIS_TELEGRAM_CHAT_ID"
         value = tostring(var.telegram_chat_id)

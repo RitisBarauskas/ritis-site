@@ -52,6 +52,9 @@ terraform init
      start  = "84f4e31d-fbff-486e-9e57-9c24653ad562"  # «Технический старт»
      launch = "f595f3dc-2fcc-403f-a1b5-08e2b9d18a70"  # «Подготовка к запуску»
    }
+   # What other services sell through the same account: their notices come here too, and are
+   # left alone. Product ids, from the same list.
+   lava_other_products = ["8eee448f-ea07-479f-9e86-c1b5601a9d96"]  # Veritas
    # The version of each secret the service runs with: all of them, always (step 4 makes the 1s).
    secret_versions = { lava_api_key = 1, lava_webhook_key = 1, telegram_bot_token = 1, sweep_token = 1, owner_token = 1 }
    ```
@@ -282,7 +285,7 @@ There is no way back past step 4. An earlier image cannot start: it requires the
 
 ## Rolling back
 
-Apply with an earlier image: `terraform apply -var "api_image=…@sha256:…"`. Not past the move to Lava (above). The registry keeps the last ten pushes:
+Apply with an earlier image: `terraform apply -var "api_image=…@sha256:…"`. Not past the move to Lava (above). An image from before `lava_other_products` refuses to start with it: add `-var 'lava_other_products=[]'`. The registry keeps the last ten pushes:
 
 ```sh
 gcloud artifacts docker images list europe-west1-docker.pkg.dev/ritis-dev/api/ritis-api \

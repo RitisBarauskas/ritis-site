@@ -117,7 +117,9 @@ def compose(
     return create_app(
         open_booking=open_booking,
         confirm_payment=confirm_payment,
-        lava_notices=LavaNotices(settings.lava_webhook_key.get_secret_value()),
+        lava_notices=LavaNotices(
+            settings.lava_webhook_key.get_secret_value(), settings.lava_other_products
+        ),
         record_transfer=RecordTransfer(repository=repository, notices=deliver_notices, clock=clock),
         sweep=sweep,
         site_url=settings.site_url,

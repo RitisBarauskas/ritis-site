@@ -70,6 +70,35 @@ def test_events_no_booking_holds_are_left_alone(payload: dict[str, Any]) -> None
     assert NOTICES.read(payload) == Notice(LavaEvent.OTHER, None)
 
 
+OURS, THEIRS = "ad0b8eee-3c5f-44d1-8a1b-375c21430af7", "00000000-0000-4000-8000-00000000000a"
+
+
+def sold(event: str, product: str) -> dict[str, Any]:
+    if event.startswith("payment"):
+        return {"eventType": event, "contractId": INVOICE, "product": {"id": product}}
+    case = {"refund_id": REFUND, "chargeback_id": "cb-1", "refund_type": "full"}
+    data = {"parent_invoice_id": INVOICE, "product": {"product_id": product}, **case}
+    return {"event_type": event, "data": data}
+
+
+@pytest.mark.parametrize(
+    "event", ["payment.success", "payment.failed", "refund.success", "chargeback.initiated"]
+)
+def test_what_others_of_the_account_sell_is_left_alone(event: str) -> None:
+    notices = LavaNotices("w" * 40, [THEIRS])
+    assert notices.read(sold(event, THEIRS)) == Notice(LavaEvent.OTHER, None)
+    assert notices.read(sold(event, THEIRS.upper())) == Notice(LavaEvent.OTHER, None)
+    # Ours, and one nobody named, which may be ours and is not to go unheard.
+    for product in (OURS, "00000000-0000-4000-8000-00000000000b"):
+        assert notices.read(sold(event, product)).payment_id == INVOICE
+
+
+@pytest.mark.parametrize("product", [None, "x", {}, {"id": None}, {"id": ["x"]}])
+def test_a_notice_that_does_not_say_what_was_sold_is_read_all_the_same(product: object) -> None:
+    said = {"eventType": "payment.success", "contractId": INVOICE, "product": product}
+    assert LavaNotices("w" * 40, [THEIRS]).read(said) == Notice(LavaEvent.PAID, INVOICE)
+
+
 @pytest.mark.parametrize(
     "payload",
     [

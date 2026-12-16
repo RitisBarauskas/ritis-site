@@ -40,6 +40,9 @@ class Settings(BaseSettings):
     lava_base_url: str = LAVA_BASE_URL
     # The Lava offer of each format a booking is charged as, as JSON: {"start": "<uuid>", …}.
     lava_offers: dict[BookingFormat, str]
+    # What others sell through the same account, by product id, as JSON: ["<uuid>", …]. Their
+    # notices come here too and are left alone.
+    lava_other_products: frozenset[str] = frozenset()
     # Public base URL of this API (Lava calls back here) and of the site.
     api_base_url: str
     site_url: str
@@ -121,6 +124,13 @@ class Settings(BaseSettings):
     def _offer_ids(cls, value: dict[BookingFormat, str]) -> dict[BookingFormat, str]:
         if not all(_UUID.fullmatch(offer) for offer in value.values()):
             raise ValueError("a Lava offer is a lowercase UUID")
+        return value
+
+    @field_validator("lava_other_products")
+    @classmethod
+    def _product_ids(cls, value: frozenset[str]) -> frozenset[str]:
+        if not all(_UUID.fullmatch(product) for product in value):
+            raise ValueError("a Lava product is a lowercase UUID")
         return value
 
     @field_validator("lava_base_url", "api_base_url", "site_url")

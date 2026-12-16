@@ -106,7 +106,7 @@ Don’t discuss style, types or names. If a point is fine, say so. Don’t make 
       { title: 'It wants to please', text: 'Models tend to agree with you and sound confident even when they are wrong. Without constraints you get a compliment instead of a review.' },
     ],
     try: {
-      text: 'You can put my questions to your own code: I built Veritas for that. Give it a link to a public GitHub repository and you get a report: what will break, where the holes are and what to fix first. One check every 30 days is free. You sign in to use it, and for now the site and the report are in Russian.',
+      text: 'You can put my questions to your own code: I built Veritas for that. Give it a link to a GitHub or GitLab repository and you get a report: what will break, where the holes are and what to fix first. One check every 30 days is free. You sign in to use it, and for now the site and the report are in Russian.',
       link: 'Check a repository',
     },
   },
@@ -247,7 +247,8 @@ Don’t discuss style, types or names. If a point is fine, say so. Don’t make 
     ],
   },
   final: {
-    title: 'Show me your idea or prototype. Within 5 working days of the call you will have a repository to build it from.',
+    title: 'Show me your idea or prototype',
+    text: 'Within 5 working days of the call you will have a repository to build it from.',
     cta: 'Start my project',
     write: 'or write to me:',
   },

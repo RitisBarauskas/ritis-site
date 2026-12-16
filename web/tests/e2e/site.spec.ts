@@ -197,14 +197,69 @@ test.describe('страница', () => {
     await expect(page.locator('.mbar')).not.toBeInViewport();
   });
 
-  test('цена читается вслух после названия того, за что она', async ({ page }) => {
+  test('цена стоит сразу под названием того, за что она', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/');
 
-    const orders = await page.locator('#help article').evaluateAll((articles) =>
-      articles.map((article) => [...article.children].map((part) => part.localName + part.className.replace(/astro-\S+/, '').trim())));
+    const places = await page.locator('#help article').evaluateAll((articles) =>
+      articles.map((article) => {
+        const name = article.querySelector('h3')?.getBoundingClientRect();
+        const price = article.querySelector('.price')!.getBoundingClientRect();
+        return name && { aside: price.left - name.left, below: price.top - name.bottom };
+      }));
 
-    expect(orders).toEqual(Array(4).fill(['h3', 'divprice', 'divwhat']));
+    expect(places).toHaveLength(4);
+    for (const place of places) {
+      expect(place?.aside).toBe(0);
+      expect(place?.below).toBeGreaterThanOrEqual(0);
+      expect(place?.below).toBeLessThan(24);
+    }
   });
+
+  for (const width of [390, 1440, 1920]) {
+    test(`на ширине ${width} при прокрутке текст не наезжает на текст`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto('/');
+
+      const met = await page.evaluate(async () => {
+        const texts = [...document.querySelectorAll('main :is(h1,h2,h3,p,li,dt,dd,summary,figcaption,pre)')].filter((el) => el.checkVisibility());
+        const found = new Set<string>();
+        for (let y = 0; y < document.documentElement.scrollHeight; y += 300) {
+          scrollTo({ top: y, behavior: 'instant' });
+          await new Promise(requestAnimationFrame);
+          const boxes = texts.map((el) => ({ el, box: el.getBoundingClientRect() })).filter(({ box }) => box.bottom > 0 && box.top < innerHeight);
+          for (const a of boxes) {
+            for (const b of boxes) {
+              if (a === b || a.el.contains(b.el) || b.el.contains(a.el)) continue;
+              const across = Math.min(a.box.right, b.box.right) - Math.max(a.box.left, b.box.left);
+              const down = Math.min(a.box.bottom, b.box.bottom) - Math.max(a.box.top, b.box.top);
+              if (across > 1 && down > 1) found.add([a, b].map(({ el }) => el.textContent?.trim().slice(0, 30)).sort().join(' × '));
+            }
+          }
+        }
+        return [...found];
+      });
+
+      expect(met).toEqual([]);
+    });
+
+    test(`на ширине ${width} строка не длиннее 80 знаков`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto('/');
+
+      const long = await page.locator('main .page :is(p,li,dd)').evaluateAll((texts) =>
+        texts
+          .map((el) => {
+            const range = document.createRange();
+            range.selectNodeContents(el);
+            const lines = new Set([...range.getClientRects()].map((box) => Math.round(box.bottom / 8))).size;
+            return { lines, signs: (el.textContent?.trim().length ?? 0) / lines, text: el.textContent?.trim().slice(0, 40) };
+          })
+          .filter(({ lines, signs }) => lines > 1 && signs > 80));
+
+      expect(long).toEqual([]);
+    });
+  }
 
   // Raw textContent: toHaveText would normalise a non-breaking space into a plain one.
   const PRICES: Record<string, string[]> = {

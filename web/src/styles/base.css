@@ -11,16 +11,17 @@ a{color:inherit;text-underline-offset:.18em;text-decoration-thickness:1px}
 a:hover{text-decoration-thickness:2px}
 :focus-visible{outline:3px solid var(--ink);outline-offset:3px}
 .wrap{padding-inline:var(--gutter);max-width:1440px;margin-inline:auto}
+.page{padding-inline:var(--gutter);max-width:calc(var(--page) + 2*var(--gutter));margin-inline:auto}
 
 /* ---------- headings ---------- */
 h1,h2{font-family:var(--display);font-weight:800;text-wrap:balance;margin:0}
 h1{font-size:clamp(56px,6.9vw,116px);line-height:.9}
-h2{font-size:clamp(44px,5vw,84px);line-height:.94}
+h2{font-size:clamp(34px,3.5vw,50px);line-height:1.04}
 h3{font-size:21px;line-height:1.25;margin:0}
 /* Georgian letters are wide and tall: the narrowest cut, smaller, with room between the lines. */
 :lang(ka) :is(h1,h2){font-stretch:62.5%}
 :lang(ka) h1{font-size:clamp(38px,4.3vw,72px);line-height:1.12}
-:lang(ka) h2{font-size:clamp(32px,3.5vw,58px);line-height:1.14}
+:lang(ka) h2{font-size:clamp(26px,2.6vw,37px);line-height:1.2}
 p{margin:0}
 p + p{margin-top:.9em}
 .quiet{color:var(--muted)}
@@ -28,6 +29,7 @@ p + p{margin-top:.9em}
 /* Each block owns the space below it. Spacing must not depend on DOM adjacency:
    Astro renders a component's <script> in place, between sections. */
 section.block{padding-block:0 var(--gap)}
+section.band{padding-block:var(--gap);margin-block-end:var(--gap);background:var(--surface)}
 
 /* ---------- buttons ---------- */
 .btn{display:inline-flex;align-items:center;justify-content:center;border:2px solid transparent;border-radius:var(--radius);padding:13px 22px;font:700 18px/1.2 var(--sans);text-decoration:none;cursor:pointer}

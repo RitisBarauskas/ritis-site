@@ -11,81 +11,87 @@ const { start } = t.cards;
 const PACKAGES: PaidFormat[] = ['foundation', 'launch', 'subscription'];
 ---
 <section class="block" id="help">
-  <div class="wrap">
+  <div class="page">
     <h2>{t.title}</h2>
     <p class="sub">{t.sub}</p>
     <article class="start">
-      <h3>{start.title}</h3>
-      <div class="price"><b>{prices.start}</b><span>{start.priceNote}</span></div>
-      <div class="what">
-        <p>{start.desc}</p>
-        <ul>{start.itemsHtml.map((item) => <li set:html={item}></li>)}</ul>
+      <div>
+        <h3>{start.title}</h3>
+        <p class="price"><b>{prices.start}</b> {start.priceNote}</p>
         <a href="#book" class="btn btn-primary" data-book="start">{start.cta}</a>
       </div>
+      <div>
+        <p>{start.desc}</p>
+        <ul>{start.itemsHtml.map((item) => <li set:html={item}></li>)}</ul>
+      </div>
     </article>
+    <p class="note">{t.note(prices)}</p>
     <div class="packages">
       {PACKAGES.map((format) => {
         const offer = t.cards[format];
         return (
           <article>
             <h3>{offer.title}</h3>
-            <div class="price"><b>{prices[format]}</b><span>{offer.priceNote}</span></div>
-            <div class="what">
-              <p>{offer.desc}</p>
-              <ul>{offer.itemsHtml.map((item) => <li set:html={item}></li>)}</ul>
-              <a href="#book" data-book={format}>{offer.cta}</a>
-            </div>
+            <p class="price"><b>{prices[format]}</b> {offer.priceNote}</p>
+            <p>{offer.desc}</p>
+            <ul>{offer.itemsHtml.map((item) => <li set:html={item}></li>)}</ul>
+            <a href="#book" class="btn btn-ghost" data-book={format}>{offer.cta}</a>
           </article>
         );
       })}
     </div>
-    <div class="terms">
-      <p>{t.note(prices)}</p>
-      <p class="payment">{t.paymentNote}</p>
-      <h3>{process.title}</h3>
-      <ol>
-        {process.steps.map((step) => <li><b>{step.title}.</b> {step.text}</li>)}
-      </ol>
-    </div>
+    <h3 class="process">{process.title}</h3>
+    <ol>
+      {process.steps.map((step) => <li><b>{step.title}</b> {step.text}</li>)}
+    </ol>
+    <p class="payment">{t.paymentNote}</p>
   </div>
 </section>
 
 <style>
-.sub{margin-top:20px;font-size:21px;max-width:34em}
+.sub{margin-top:16px;max-width:var(--measure)}
 ul{margin:14px 0 0;padding-inline-start:1.1em}
-li + li{margin-top:5px}
-li::marker{color:var(--muted)}
+ul li + li{margin-top:6px}
+ul li::marker{color:var(--muted)}
+.price b{display:block;font:800 44px/1 var(--display)}
+:lang(ka) .price b{font-size:34px;font-stretch:62.5%}
 
-/* The price stands first to the eye; read aloud, it comes after the name of what it is for. */
-article{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:auto 1fr;gap:0 clamp(30px,6vw,100px);align-items:start}
-.price{grid-area:1/1/3/2}
-article h3{grid-area:1/2}
-.what{grid-area:2/2}
-.start{margin-top:clamp(36px,4.5vw,64px)}
-.start .price b{display:block;font:800 clamp(96px,15.5vw,250px)/.8 var(--display);margin-inline-start:-.03em;white-space:nowrap}
-:lang(ka) .start .price b{font-size:clamp(80px,12vw,190px);font-stretch:62.5%}
-.start .price span{display:block;margin-top:22px;font-size:21px}
-.start h3{font:800 clamp(36px,3.4vw,54px)/1 var(--display)}
-:lang(ka) .start h3{font-size:clamp(26px,2.4vw,36px);line-height:1.2;font-stretch:62.5%}
-.start .what{margin-top:14px}
-.start .what > p{font-size:21px;line-height:1.42}
-.start .btn{margin-top:26px}
+/* Where everyone begins. */
+.start{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr);gap:24px clamp(28px,4vw,56px);margin-top:36px;padding:30px 32px 32px;background:var(--surface);border-radius:var(--radius)}
+.start h3{font-size:25px}
+.start .price{margin-top:14px}
+.start .price b{margin-bottom:6px;font-size:68px}
+:lang(ka) .start .price b{font-size:52px}
+.start .btn{margin-top:22px}
+.note{margin-top:30px;max-width:var(--measure)}
 
-.packages article{margin-top:clamp(48px,5vw,76px)}
-.packages .price b{display:block;font:800 clamp(44px,5vw,80px)/.9 var(--display)}
-:lang(ka) .packages .price b{font-size:clamp(34px,3.6vw,56px);line-height:1;font-stretch:62.5%}
-.packages .price span{display:block;margin-top:8px}
-.packages h3,.terms h3{font-size:25px}
-.packages .what{margin-top:8px}
-.packages a{display:inline-block;margin-top:14px}
-.terms{margin:clamp(48px,5vw,76px) 0 0 calc(50% + clamp(15px,3vw,50px))}
-.terms h3{margin-top:40px}
-.payment{color:var(--muted)}
-ol{margin:12px 0 0;padding-inline-start:1.3em}
+.packages{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:44px clamp(24px,3vw,40px);margin-top:36px}
+.packages article{display:flex;flex-direction:column;align-items:flex-start;padding-top:18px;border-block-start:2px solid var(--ink);font-size:17.5px}
+/* Two lines of a name in one, one in another: the prices still stand in a row. */
+.packages h3{min-height:2.5em}
+.packages .price{margin:8px 0 16px}
+.packages .price b{margin-bottom:4px}
+.packages .price + p{margin-top:0}
+.packages ul{margin-bottom:22px}
+.packages .btn{margin-top:auto;padding:10px 16px;font-size:17px}
 
+.process{margin-top:64px;font-size:24px}
+ol{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:24px clamp(24px,3vw,40px);margin:16px 0 0;padding:0;list-style:none;counter-reset:step;font-size:17.5px}
+ol li{counter-increment:step}
+ol b{display:block}
+ol b::before{content:counter(step) ". "}
+.payment{margin-top:28px;max-width:var(--measure);font-size:17px;color:var(--muted)}
+
+@media (max-width:980px){
+  .packages{grid-template-columns:minmax(0,1fr)}
+  .packages article{max-width:var(--measure)}
+  .packages h3{min-height:0}
+  ol{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
 @media (max-width:860px){
-  article{display:flex;flex-direction:column}
-  .price{order:-1;margin-bottom:16px}
-  .terms{margin-inline-start:0}
+  .start{grid-template-columns:minmax(0,1fr);padding:24px 22px 26px}
+}
+@media (max-width:640px){
+  ol{grid-template-columns:minmax(0,1fr)}
 }
 </style>

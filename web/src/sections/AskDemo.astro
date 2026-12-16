@@ -5,7 +5,7 @@ import { links } from '../site.config';
 const t = pageContent(Astro.url).ask;
 ---
 <section class="block" id="ask">
-  <div class="wrap">
+  <div class="page">
     <div class="open">
       <h2 set:html={t.titleHtml}></h2>
       <p>{t.sub}</p>
@@ -60,18 +60,16 @@ const t = pageContent(Astro.url).ask;
       </div>
     </div>
 
-    <div class="after">
-      <p class="statement">{t.statement}</p>
-      <div>
-        <h3>{t.whyTitle}</h3>
-        <dl>
-          {t.why.map((reason) => <dt>{reason.title}</dt><dd>{reason.text}</dd>)}
-        </dl>
-      </div>
-      <div class="try">
-        <p>{t.try.text}</p>
-        <a class="btn btn-ghost" href={links.veritas} hreflang="ru" target="_blank" rel="noopener">{t.try.link}</a>
-      </div>
+    <p class="statement">{t.statement}</p>
+
+    <h3>{t.whyTitle}</h3>
+    <dl>
+      {t.why.map((reason) => <div><dt>{reason.title}</dt><dd>{reason.text}</dd></div>)}
+    </dl>
+
+    <div class="try">
+      <p>{t.try.text}</p>
+      <a class="btn btn-ghost" href={links.veritas} hreflang="ru" target="_blank" rel="noopener">{t.try.link}</a>
     </div>
   </div>
 </section>
@@ -131,14 +129,15 @@ const t = pageContent(Astro.url).ask;
 </script>
 
 <style>
-.open{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:24px clamp(30px,5vw,80px);align-items:end}
-.ask{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:40px clamp(30px,5vw,80px);margin-top:clamp(40px,5vw,72px);align-items:start}
+.open h2{max-width:18em}
+.open p{margin-top:20px;max-width:var(--measure)}
+.ask{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:36px clamp(28px,4vw,52px);margin-top:44px;align-items:start}
 .ask>*{min-width:0}
 
 /* ---------- the code ---------- */
-.code{position:sticky;top:calc(var(--bar) + 24px);border-block:2px solid var(--ink)}
+.code{position:sticky;top:calc(var(--bar) + 24px);padding:4px 22px 2px;background:var(--surface);border-radius:var(--radius)}
 .file{font:500 14px/1 var(--mono);padding:14px 0;color:var(--muted)}
-.code pre{margin:0;padding-bottom:16px;overflow-x:auto;font:400 15.5px/1.85 var(--mono)}
+.code pre{margin:0;padding-bottom:16px;overflow-x:auto;font:400 14.5px/1.85 var(--mono)}
 .ln{display:block;white-space:pre;padding-inline-end:16px}
 .ln::before{content:attr(data-n);display:inline-block;width:2ch;margin-inline-end:18px;color:var(--muted)}
 .ln.hl{background:var(--accent);color:var(--accent-ink)}
@@ -147,8 +146,8 @@ const t = pageContent(Astro.url).ask;
 .code-cap{border-block-start:1px solid var(--line);padding:14px 0 16px;font-size:17px;color:var(--muted)}
 
 /* ---------- three ways to ask ---------- */
-.tabs{display:flex;flex-wrap:wrap;gap:4px 24px;border-block-end:2px solid var(--ink);margin-bottom:22px}
-.tabs button{border:0;border-block-end:5px solid transparent;background:none;color:var(--muted);font:700 18px/1.2 var(--sans);padding:0 0 8px;cursor:pointer}
+.tabs{display:flex;flex-wrap:wrap;gap:10px 18px;margin-bottom:20px}
+.tabs button{border:0;border-block-end:4px solid transparent;background:none;color:var(--muted);font:700 17px/1.2 var(--sans);padding:0 0 6px;cursor:pointer}
 .tabs button:hover{color:var(--ink)}
 .tabs button[aria-selected="true"]{color:var(--ink);border-color:var(--ink)}
 .msg{margin-bottom:20px}
@@ -163,7 +162,7 @@ const t = pageContent(Astro.url).ask;
 .sev.r{background:var(--red)}.sev.o{background:var(--orange)}.sev.y{background:var(--yellow)}.sev.g{background:var(--green)}
 .meta{font-size:16px;color:var(--muted)}
 .cmt-text{display:block;font-size:18px;line-height:1.4}
-.verdict{font-size:22px;font-weight:700;line-height:1.35}
+.verdict{font-size:20px;font-weight:700;line-height:1.4}
 .next{margin-top:16px;background:none;border:0;padding:0;font:inherit;text-align:start;color:inherit;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:.18em;cursor:pointer}
 .next:hover{text-decoration-thickness:2px}
 
@@ -175,17 +174,17 @@ const t = pageContent(Astro.url).ask;
 .rules :global(.h){font-weight:700}.rules :global(.c){color:var(--muted)}
 
 /* ---------- what follows from it ---------- */
-.after{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:54px clamp(30px,5vw,80px);margin-top:clamp(56px,7vw,104px)}
-.statement{font:800 clamp(30px,3.1vw,50px)/1.04 var(--display);text-wrap:balance}
-:lang(ka) .statement{font-size:clamp(23px,2.1vw,34px);line-height:1.25;font-stretch:62.5%}
-dl{margin:16px 0 0}
+.statement{margin-top:56px;max-width:var(--measure);font-weight:700}
+h3{margin-top:44px;font-size:24px}
+dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px clamp(24px,3vw,40px);margin:16px 0 0;font-size:18px}
 dt{font-weight:700}
-dd{margin:0 0 14px;color:var(--muted)}
-.try{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:22px 48px;align-items:center;border-block-start:2px solid var(--ink);padding-top:26px}
-.try p{flex:1 1 30em;font-size:21px;line-height:1.42;max-width:44em}
+dd{margin:4px 0 0}
+.try{display:flex;flex-wrap:wrap;gap:20px 44px;align-items:center;margin-top:52px;padding:26px 28px;background:var(--surface);border-radius:var(--radius)}
+.try p{flex:1 1 24em}
+.try .btn{flex:none}
 
 @media (max-width:860px){
-  .open,.ask,.after{grid-template-columns:minmax(0,1fr)}
+  .ask,dl{grid-template-columns:minmax(0,1fr)}
   .code{position:static}
   .code pre{font-size:14px}
 }

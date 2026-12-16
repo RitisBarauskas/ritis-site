@@ -57,6 +57,7 @@ const RU_OFFER = 'src/legal/ru/Offer.astro';
 const LOCALES = 'src/i18n/locales.ts';
 const HEADER = 'src/components/Header.astro';
 const BASE = 'src/layouts/Base.astro';
+const ICON = 'src/pages/[icon].ts';
 const OFFERS = 'src/sections/Offers.astro';
 
 const MUTATIONS = [
@@ -182,6 +183,10 @@ const MUTATIONS = [
   M(BASE, "if (theme !== 'light' && theme !== 'dark') theme = system.matches ? 'dark' : 'light';", "theme ??= 'dark';", 'тема без выбора — как в системе: light'),
   M(BASE, "try { theme ??= localStorage.getItem('ritis-theme'); } catch (_) {}", "try { theme ??= localStorage.getItem('ritis-theme'); } catch (_) { theme = 'light'; }", 'с закрытым хранилищем тема'),
   M(BASE, "theme ??= localStorage.getItem('ritis-theme');", '', 'сохранённая тёмная тема сильнее светлой системы'),
+  // The tab's icon.
+  M(BASE, '<link rel="icon" href="/favicon.svg" type="image/svg+xml">', '', '[ru] значок вкладки'),
+  M(ICON, 'head.writeUInt32LE(offset, entry + 12);', 'head.writeUInt32LE(0, entry + 12);', '[ru] значок вкладки'),
+  M(ICON, '.flatten({ background: MUSTARD })', '', 'значок для iPhone'),
   // Hosting: the pages' «no-cache» stays off the API, whose own header is «no-store».
   M('../firebase.json', '"regex": "^/(?:[^a.][^.]*|a(?:[^p.][^.]*)?|ap(?:[^i.][^.]*)?|api(?:[^/.][^.]*)?)?$",', '"regex": "^[^.]*$",', 'правило «no-cache» для страниц'),
   // Proves the broken-script path: this one must not count as caught.

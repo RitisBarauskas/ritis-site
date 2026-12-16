@@ -30,6 +30,9 @@ const alternate = (l: Locale) => new URL(localized(l, path), Astro.site).href;
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{title}</title>
 <meta name="description" content={description}>
+<link rel="icon" href="/favicon.ico" sizes="32x32">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
 {LOCALES.map((l) => <link rel="alternate" hreflang={l} href={alternate(l)}>)}
 <link rel="alternate" hreflang="x-default" href={alternate(DEFAULT_LOCALE)}>
 {/* As the system is, unless the visitor chose. Runs before first paint: no flash of the other theme. */}

@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
+import sharp from 'sharp';
 import { expect, test } from './fixtures';
 
-const FAVICON = /\/favicon\.ico$/;
 const NBSP = String.fromCharCode(0xa0);
 /** The home page of each language: its layout differs with the length of its texts. */
 const HOMES: Record<string, string> = { ru: '/', ka: '/ka/', en: '/en/' };
@@ -10,13 +10,19 @@ async function collectErrors(page: Page): Promise<string[]> {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('console', (msg) => {
-    // No favicon yet (none in the design either); the browser's automatic request for it is not a page error.
-    if (msg.type() === 'error' && !FAVICON.test(msg.location().url)) errors.push(msg.text());
+    if (msg.type() === 'error') errors.push(msg.text());
   });
   return errors;
 }
 
 test.describe('страница', () => {
+  test('значок для iPhone без прозрачных углов: там они чёрные', async ({ request }) => {
+    const icon = sharp(await (await request.get('/apple-touch-icon.png')).body());
+
+    expect((await icon.metadata()).width).toBe(180);
+    expect((await icon.stats()).isOpaque).toBe(true);
+  });
+
   for (const [locale, home] of Object.entries(HOMES)) {
     test(`[${locale}] загружается без ошибок в консоли`, async ({ page }) => {
       const errors = await collectErrors(page);
@@ -24,6 +30,27 @@ test.describe('страница', () => {
       await page.goto(home, { waitUntil: 'networkidle' });
 
       expect(errors).toEqual([]);
+    });
+
+    test(`[${locale}] значок вкладки открывается в каждом виде`, async ({ page, request }) => {
+      await page.goto(home);
+      const icons = await page
+        .locator('link[rel="icon"], link[rel="apple-touch-icon"]')
+        .evaluateAll((links) => links.map((link) => link.getAttribute('href') ?? ''));
+      expect(icons).toEqual(['/favicon.ico', '/favicon.svg', '/apple-touch-icon.png']);
+
+      for (const icon of icons) {
+        // Not by the page: where requests are routed (./fixtures), Playwright drops the one for favicon.ico.
+        const answer = await request.get(icon);
+        const data = `data:${answer.headers()['content-type']};base64,${(await answer.body()).toString('base64')}`;
+        const width = await page.evaluate(async (src) => {
+          const image = new Image();
+          image.src = src;
+          await image.decode(); // throws at what is no image
+          return image.naturalWidth;
+        }, data);
+        expect(width, icon).toBeGreaterThan(0);
+      }
     });
 
     // 667 is a phone on its side; from 1241 on the header has the sections too.

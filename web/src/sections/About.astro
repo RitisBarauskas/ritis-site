@@ -5,9 +5,9 @@ import { links } from '../site.config';
 const t = pageContent(Astro.url).about;
 ---
 <section class="block" id="about">
-  <div class="wrap about">
+  <div class="page about">
+    <h2>{t.title}</h2>
     <div class="me">
-      <h2>{t.title}</h2>
       {t.parasHtml.map((para) => <p set:html={para}></p>)}
       <p>
         <a href={links.github} target="_blank" rel="noopener">GitHub</a>, <a href={links.linkedin} target="_blank" rel="noopener">LinkedIn</a>
@@ -15,18 +15,20 @@ const t = pageContent(Astro.url).about;
     </div>
     <div class="expect">
       <h3>{t.expect}</h3>
-      {t.promises.map((promise) => <p>{promise}</p>)}
+      <ul>{t.promises.map((promise) => <li>{promise}</li>)}</ul>
     </div>
   </div>
 </section>
 
 <style>
-.about{display:grid;grid-template-columns:minmax(0,1.9fr) minmax(0,1fr);gap:40px clamp(40px,8vw,130px);align-items:end}
-.me p{font-size:clamp(20px,1.75vw,26px);line-height:1.42;max-width:33em}
-.me h2 + p{margin-top:30px}
-.expect p{margin-top:12px;font-size:18px}
+.about{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,340px);gap:28px clamp(40px,6vw,84px);align-items:start}
+h2{grid-column:1/-1}
+.me p{max-width:var(--measure)}
+ul{list-style:none;margin:12px 0 0;padding:0;font-size:18px;line-height:1.45}
+li{padding-block:11px;border-block-start:1px solid var(--line)}
 
 @media (max-width:860px){
   .about{grid-template-columns:minmax(0,1fr)}
+  .expect{margin-top:12px}
 }
 </style>

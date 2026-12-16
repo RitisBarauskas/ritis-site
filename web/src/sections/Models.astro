@@ -3,18 +3,21 @@ import { pageContent } from '../i18n/content';
 
 const t = pageContent(Astro.url).models;
 ---
-<section class="block" id="models">
-  <div class="wrap models">
-    <div class="idea">
-      <h2 set:html={t.titleHtml}></h2>
-      {t.subs.map((sub) => <p>{sub}</p>)}
-    </div>
-    <div>
+<section class="band" id="models">
+  <div class="page">
+    <h2 set:html={t.titleHtml}></h2>
+    <div class="idea">{t.subs.map((sub) => <p>{sub}</p>)}</div>
+    <div class="vehicles">
       {t.vehicles.map((vehicle) => (
         <article>
-          <h3>{vehicle.title}</h3>
-          <p class="eq">{vehicle.eq}</p>
-          <p>{vehicle.text} <span class="quiet">{vehicle.when}</span></p>
+          <div>
+            <h3>{vehicle.title}</h3>
+            <p class="eq">{vehicle.eq}</p>
+          </div>
+          <div>
+            <p>{vehicle.text}</p>
+            <p class="quiet">{vehicle.when}</p>
+          </div>
         </article>
       ))}
     </div>
@@ -26,22 +29,15 @@ const t = pageContent(Astro.url).models;
 </section>
 
 <style>
-.models{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(44px,5vw,72px) clamp(30px,6vw,100px)}
-.idea{align-self:start;position:sticky;top:calc(var(--bar) + 32px)}
-.idea h2 + p{margin-top:28px}
-article + article{margin-top:34px}
-h3{font:800 clamp(34px,3vw,46px)/1 var(--display)}
-:lang(ka) h3{font-size:clamp(25px,2.1vw,32px);line-height:1.2;font-stretch:62.5%}
-.eq{margin-top:6px;font-weight:700}
-.eq + p{margin-top:4px}
-.cost{grid-column:1/-1;max-width:36em;font-size:clamp(21px,2vw,28px);line-height:1.4}
+h2{max-width:16em}
+.idea{margin-top:20px;max-width:var(--measure)}
+.vehicles{margin-top:40px;border-block-end:1px solid var(--line)}
+article{display:grid;grid-template-columns:minmax(0,300px) minmax(0,var(--measure));gap:6px clamp(28px,4vw,56px);padding-block:20px;border-block-start:1px solid var(--line)}
+.eq{margin-top:4px;font-size:17px;line-height:1.4}
+article p + p{margin-top:4px}
+.cost{margin-top:36px;max-width:var(--measure)}
 
 @media (max-width:860px){
-  .models{grid-template-columns:minmax(0,1fr)}
-  .idea{position:static}
-  .cost{grid-column:auto}
-}
-@media (max-height:420px){
-  .idea{position:static}
+  article{grid-template-columns:minmax(0,1fr)}
 }
 </style>

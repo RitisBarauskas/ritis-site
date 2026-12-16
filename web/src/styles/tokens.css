@@ -4,9 +4,11 @@
   --accent:#DBA92F; --accent-ink:#14181B;
   --danger:#B23A0E; /* error text: 4.5:1 or more on --surface, as are the dark theme's */
   --red:#C23B2B; --orange:#C4621B; --yellow:#8E7415; --green:#1C7349;
-  --radius:4px; --gutter:clamp(18px,4.4vw,72px); --gap:clamp(84px,10vw,150px); --bar:68px;
+  --radius:4px; --gutter:clamp(18px,4.4vw,72px); --gap:clamp(68px,7.5vw,108px); --bar:68px;
   /* Where the text of a full-width section starts: in line with .wrap. `main` is the container. */
   --edge:max(var(--gutter),calc(50cqi - 720px + var(--gutter)));
+  /* What is read stands in a column of this width; photographs take the whole screen. */
+  --page:1080px; --measure:33em;
   --mono:"JetBrains Mono Variable","Noto Sans Georgian Variable",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
   --sans:"Sofia Sans Variable","Noto Sans Georgian Variable",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
   --display:"Sofia Sans Extra Condensed Variable","Noto Sans Georgian Variable","Arial Narrow",sans-serif;

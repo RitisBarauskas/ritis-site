@@ -164,7 +164,7 @@ const MUTATIONS = [
   M(HEADER, '.langs{display:flex;', '.langs{display:flex;flex-direction:column;', 'шапка на ширине'),
   M(HEADER, ':lang(ka) :is(.btn,.nav-links a){font-stretch:62.5%}', '', '[ka] шапка на ширине'),
   M(OFFERS, '.packages h3,.terms h3{font-size:25px}', '.packages h3,.terms h3{font-size:25px;white-space:nowrap}', '[ru] на ширине 390 текст'),
-  M(OFFERS, '      <h3>{start.title}</h3>\n      <div class="price"><b>{prices.start}</b><span>{start.priceNote}</span></div>', '      <div class="price"><b>{prices.start}</b><span>{start.priceNote}</span></div>\n      <h3>{start.title}</h3>', 'цена читается вслух после'),
+  M(OFFERS, '<h3>{start.title}</h3>', '', 'цена читается вслух после'),
   M(BASE, '<html lang={locale}>', '<html lang="ru">', 'страницы [en] /en/: объявляет свой язык'),
   M(BASE, "window.ritisEarlyBooking = trigger.getAttribute('data-book') || 'start';", '', 'кнопка брони, нажатая до загрузки скриптов'),
   M(DIALOG, 'if (window.ritisEarlyBooking) openFor(window.ritisEarlyBooking);', '', 'кнопка брони, нажатая до загрузки скриптов'),

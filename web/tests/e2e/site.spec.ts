@@ -67,8 +67,9 @@ test.describe('страница', () => {
       }
     });
 
-    // 667 is a phone on its side; from 1241 on the header has the sections too.
-    for (const width of [360, 390, 667, 820, 1241, 1440]) {
+    // Where the header gains something, it is at its tightest: the word «Veritas» at 360, the button
+    // at 641, the sign at 781, the sections at 1241. 667 is a phone on its side.
+    for (const width of [320, 360, 390, 641, 667, 781, 1241, 1440]) {
       test(`[${locale}] не даёт горизонтальной прокрутки на ширине ${width} ни на одной вкладке демо`, async ({ page }) => {
         await page.setViewportSize({ width, height: 900 });
         await page.goto(home);
@@ -166,6 +167,17 @@ test.describe('страница', () => {
       await expect(page).toHaveTitle(new RegExp(`^${name} `));
       await expect(page.locator('main a[href="https://veritas.ritis.dev"]')).toBeVisible();
     });
+
+    for (const width of [320, 390, 1440]) {
+      test(`[${locale}] ссылка на Veritas в шапке видна на ширине ${width}`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 900 });
+        await page.goto(home);
+
+        const link = page.locator('header').getByRole('link', { name: 'Veritas', exact: true });
+        await expect(link).toHaveAttribute('href', 'https://veritas.ritis.dev');
+        await expect(link.locator('svg:visible').last()).toBeInViewport({ ratio: 1 });
+      });
+    }
   }
 
   test('обещает только те способы оплаты, что подключены', async ({ page }) => {

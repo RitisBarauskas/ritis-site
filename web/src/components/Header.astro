@@ -1,15 +1,20 @@
 ---
 import { contentIn } from '../i18n/content';
 import { LANGUAGE_CODES, LANGUAGE_NAMES, LOCALES, localeOfUrl, localized, withoutLocale } from '../i18n/locales';
+import { links } from '../site.config';
+import VeritasName from './VeritasName.astro';
 
 const locale = localeOfUrl(Astro.url);
-const t = contentIn(locale).nav;
+const { nav: t, veritas } = contentIn(locale);
 const home = localized(locale, '/');
 const path = withoutLocale(Astro.url.pathname);
 ---
 <header class="nav">
   <div class="wrap nav-in">
-    <a class="name" href={`${home}#top`}>{t.name}</a>
+    <div class="names">
+      <a class="name" href={`${home}#top`}>{t.name}</a>
+      <a class="service" href={links.veritas} hreflang="ru" target="_blank" rel="noopener" aria-label="Veritas" title={veritas.link}><VeritasName /></a>
+    </div>
     <nav class="nav-links" aria-label={t.label}>
       <a href={`${home}#about`}>{t.about}</a>
       <a href={`${home}#ask`}>{t.ask}</a>
@@ -58,8 +63,11 @@ const path = withoutLocale(Astro.url.pathname);
 <style>
 .nav{position:sticky;top:0;z-index:50;background:var(--bg)}
 .nav-in{display:flex;align-items:center;gap:30px;height:var(--bar)}
+.names{display:flex;align-items:center;gap:14px}
 .name{font:800 30px/1 var(--display);text-decoration:none;white-space:nowrap}
 :lang(ka) .name{font-size:21px;font-stretch:62.5%}
+.service{display:flex;align-items:center;gap:8px;height:36px;padding-inline-start:14px;background:linear-gradient(var(--line),var(--line)) 0/1px 28px no-repeat}
+.service:hover{color:var(--tint)}
 .nav-links{display:flex;gap:24px;margin-inline-start:auto}
 .nav-links a{font-size:17px;text-decoration:none;white-space:nowrap}
 .nav-links a:hover{text-decoration:underline}
@@ -76,13 +84,24 @@ const path = withoutLocale(Astro.url.pathname);
 .theme{display:grid;place-items:center;width:36px;height:36px;padding:0;border:0;background:none;color:inherit;cursor:pointer}
 .theme::before{content:"";width:18px;height:18px;border:2px solid;border-inline-start-width:9px}
 
+@media (max-width:1320px){
+  :lang(ka) .nav-in{gap:20px}
+  :lang(ka) .nav-links{gap:16px}
+}
 @media (max-width:1240px){
   .nav-links{display:none}
   .nav-tools{margin-inline-start:auto}
 }
+@media (max-width:780px){
+  .nav-in,:lang(ka) .nav-in{gap:8px}
+  .names{gap:9px}
+  .name{font-size:23px}
+  :lang(ka) .name{font-size:17px}
+  .service{padding-inline-start:9px}
+  .langs a{padding-inline:4px}
+}
 /* A phone has the same button at the bottom, under the thumb. */
 @media (max-width:640px){
-  .nav-in{gap:12px}
   .btn{display:none}
 }
 /* As for the bar at the bottom (Base.astro). */
@@ -90,8 +109,14 @@ const path = withoutLocale(Astro.url.pathname);
   .nav{position:static}
 }
 @media (max-width:380px){
-  .name{font-size:25px}
-  :lang(ka) .name{font-size:17px}
-  .langs a{padding-inline:5px}
+  .nav-tools{gap:2px}
+  :lang(ka) .name{font-size:16px}
+  :lang(ka) .langs a{padding-inline:3px}
+}
+@media (max-width:359px){
+  .names{gap:6px}
+  .service{padding-inline-start:6px}
+  .name{font-size:21px}
+  :lang(ka) .langs a{padding-inline:2px}
 }
 </style>

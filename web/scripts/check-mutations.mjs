@@ -56,6 +56,7 @@ const CLIENT_TEXT = 'src/i18n/client.ts';
 const RU_OFFER = 'src/legal/ru/Offer.astro';
 const LOCALES = 'src/i18n/locales.ts';
 const HEADER = 'src/components/Header.astro';
+const VERITAS_NAME = 'src/components/VeritasName.astro';
 const BASE = 'src/layouts/Base.astro';
 const ICON = 'src/pages/[icon].ts';
 const OFFERS = 'src/sections/Offers.astro';
@@ -165,6 +166,12 @@ const MUTATIONS = [
   M(HEADER, "aria-current={l === locale ? 'page' : undefined}", 'aria-current={undefined}', 'переключатель языка отмечает текущий язык'),
   M(HEADER, '.langs{display:flex;', '.langs{display:flex;flex-direction:column;', 'шапка на ширине'),
   M(HEADER, ':lang(ka) :is(.btn,.nav-links a){font-stretch:62.5%}', '', '[ka] шапка на ширине'),
+  M(HEADER, '  :lang(ka) .nav-links{gap:16px}', '', '[ka] шапка на ширине 1241'),
+  M(HEADER, '  :lang(ka) .name{font-size:17px}', '', '[ka] шапка на ширине 641'),
+  M(HEADER, '  :lang(ka) .langs a{padding-inline:3px}', '', '[ka] шапка на ширине 360'),
+  M(HEADER, 'href={links.veritas}', 'href={links.github}', '[ru] ссылка на Veritas в шапке'),
+  M(VERITAS_NAME, '  .sign{display:block;width:24px;height:24px}', '', '[ru] ссылка на Veritas в шапке видна на ширине 320'),
+  M(VERITAS_NAME, '.sign{display:none}', '', '[ka] шапка на ширине 641'),
   M(OFFERS, '.packages h3{min-height:2.5em}', '.packages h3{min-height:2.5em;white-space:nowrap;font-size:30px}', '[ru] на ширине 390 текст'),
   M(OFFERS, '<h3>{start.title}</h3>', '', 'цена стоит сразу под названием'),
   M(OFFERS, '.start .price{margin-top:14px}', '.start .price{margin:14px 0 0 40px}', 'цена стоит сразу под названием'),

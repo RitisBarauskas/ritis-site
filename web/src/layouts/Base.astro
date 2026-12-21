@@ -14,13 +14,16 @@ import { DEFAULT_LOCALE, LOCALES, localeOfUrl, localized, withoutLocale, type Lo
 interface Props {
   title: string;
   description: string;
+  /** Not for search engines: what it shows is one person's own. */
+  unlisted?: boolean;
 }
 
-const { title, description } = Astro.props;
+const { title, description, unlisted = false } = Astro.props;
 const locale = localeOfUrl(Astro.url);
 const t = contentIn(locale);
 const path = withoutLocale(Astro.url.pathname);
 // The same page in every language, for search engines; x-default is the one without a prefix.
+// The canonical address is on ritis.dev: Hosting serves the same pages on addresses of its own.
 const alternate = (l: Locale) => new URL(localized(l, path), Astro.site).href;
 ---
 <!doctype html>
@@ -30,6 +33,8 @@ const alternate = (l: Locale) => new URL(localized(l, path), Astro.site).href;
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{title}</title>
 <meta name="description" content={description}>
+{unlisted && <meta name="robots" content="noindex">}
+<link rel="canonical" href={alternate(locale)}>
 <link rel="icon" href="/favicon.ico" sizes="32x32">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">

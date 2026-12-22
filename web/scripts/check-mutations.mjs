@@ -201,7 +201,7 @@ const MUTATIONS = [
   M('src/styles/tokens.css', '--measure:33em', '--measure:60em', 'на ширине 1440 строка не длиннее'),
   M(BASE, '<html lang={locale}>', '<html lang="ru">', 'страницы [en] /en/: объявляет свой язык'),
   M(BASE, "window.ritisEarlyBooking = trigger.getAttribute('data-book') || 'start';", '', 'кнопка брони, нажатая до загрузки скриптов'),
-  M(DIALOG, 'if (window.ritisEarlyBooking) openFor(window.ritisEarlyBooking);', '', 'кнопка брони, нажатая до загрузки скриптов'),
+  M(DIALOG, "if (window.ritisEarlyBooking) openFor(window.ritisEarlyBooking, 'page');", '', 'кнопка брони, нажатая до загрузки скриптов'),
   M(BASE, 'hreflang={l} href={alternate(l)}', 'hreflang={l} href={alternate(DEFAULT_LOCALE)}', 'каждая страница называет поисковикам себя'),
   M(CLIENT_TEXT, 'return isLocale(lang) ? lang : DEFAULT_LOCALE;', 'return DEFAULT_LOCALE;', 'бронь на английском окно говорит'),
   M(DIALOG, "booking.checkout_url ?? `${localized(locale, '/booking/')}?id=", 'booking.checkout_url ?? `/booking/?id=', 'бронь на английском без открытой оплаты'),

@@ -1,5 +1,6 @@
 import type { ClientText, Screen } from '../i18n/client';
-import { BookingApi, BookingApiError, type BookingView, type Failure } from './booking-api';
+import { ApiError, type Failure } from './api';
+import type { BookingApi, BookingView } from './booking-api';
 
 /**
  * What the customer can do from a screen: pay again, go back to the checkout still open, or
@@ -102,7 +103,7 @@ export class BookingStatusPage {
         waiting = inFlight(booking) ? booking : null;
         if (!waiting) return;
       } catch (error) {
-        const failure = BookingApiError.failureOf(error);
+        const failure = ApiError.failureOf(error);
         this.showFailure(failure);
         waiting = null;
         // A booking the API does not know will not appear; any other failure may pass.
@@ -122,7 +123,7 @@ export class BookingStatusPage {
       if (booking.checkout_url) window.location.assign(booking.checkout_url);
       else this.showBooking(booking);
     } catch (error) {
-      const failure = BookingApiError.failureOf(error);
+      const failure = ApiError.failureOf(error);
       // The booking moved on meanwhile (paid in another tab, say): show where it stands now.
       if (failure === 'conflict') return this.watch(id);
       this.show({ title: this.text.notOpened.title, text: this.text.failures[failure] }, { retry: failure !== 'not_found' });
@@ -176,7 +177,7 @@ export class BookingStatusPage {
       // after its retention) will not come back.
       if (!this.awaitedTransfer) return;
       this.showBooking(this.awaitedTransfer);
-      const gone = BookingApiError.failureOf(error) === 'not_found';
+      const gone = ApiError.failureOf(error) === 'not_found';
       if (!this.shownTransfer && !gone) this.deadlineTimer = setTimeout(() => void this.readAgain(), DEADLINE_CHECK_MS);
       return;
     }

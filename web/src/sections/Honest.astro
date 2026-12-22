@@ -12,7 +12,7 @@ const t = content.honest;
   <div class="say">
     <h2 set:html={t.titleHtml}></h2>
     {t.subs.map((sub) => <p class="sub">{sub}</p>)}
-    <div class="cta-row"><a href="#book" class="btn" data-book="start">{t.cta}</a></div>
+    <div class="cta-row"><a href="#book" class="btn" data-book="undecided">{t.cta}</a></div>
   </div>
   <figure><Picture src={photo} alt={content.about.photoAlt} formats={['avif', 'webp']} widths={[700, 1216]} sizes={photoSizes} /></figure>
   <div class="fit">

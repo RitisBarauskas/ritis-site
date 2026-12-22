@@ -1,16 +1,16 @@
 # ritis-api
 
-Backend of ritis.dev: paid bookings of the site's formats and their payments through [Lava](https://gate.lava.top/docs/documentation.yaml) (lava.top).
+Backend of ritis.dev: requests for a meeting, paid bookings of the site's formats and their payments through [Lava](https://gate.lava.top/docs/documentation.yaml) (lava.top).
 
 ## Layout
 
 Ports and adapters, with the rules in the domain:
 
-- `domain/` — the `Booking` aggregate and its `PaymentAttempt`s, `Money`, and `PaymentReport` (what a provider says about an order: `NotCharged` or `Charged`). Pure Python: no HTTP, no SDKs, no storage.
+- `domain/` — `MeetingRequest`, the `Booking` aggregate and its `PaymentAttempt`s, `Money`, and `PaymentReport` (what a provider says about an order: `NotCharged` or `Charged`). Pure Python: no HTTP, no SDKs, no storage.
 - `app/` — use cases: `OpenBooking` (create a booking and open a checkout, or await a bank transfer, idempotently), `ConfirmPayment` (apply what the provider reports), `RecordTransfer` (the owner's record of a transfer that arrived), `DeliverNotices` (hand the owner's notices to the messenger) and `Sweep` (the periodic run: payments nobody told us about, then notices left behind).
-- `ports/` — what the use cases need from outside: `PaymentProvider`, `BookingRepository`, `Notifier`.
+- `ports/` — what the use cases need from outside: `PaymentProvider`, `BookingRepository`, `Notifier` (a booking's notices), `MeetingInbox` (requests for a meeting).
 - `adapters/` — `lava/` (client, provider, notices), the Firestore and in-memory repositories, the Telegram and log notifiers.
-- `http/` — FastAPI routes: bookings for the site, Lava's notices and the customer's return, the internal sweep and the owner's record of a transfer; error answers and the body limit.
+- `http/` — FastAPI routes: requests for a meeting and bookings for the site, Lava's notices and the customer's return, the internal sweep and the owner's record of a transfer; error answers and the body limit.
 - `main.py` — the composition root: `build_app` makes the real adapters, `compose` wires any given ones (tests pass fakes).
 
 ## How a payment is confirmed
@@ -51,10 +51,11 @@ curl reads the header from its input, so the token appears in no command line. A
   - 413 `request_too_large`;
   - 422 `idempotency_key_reused`, `currency_not_sold` for a currency the language does not take, `email_required` for a card payment without an email, `email_not_taken` for a bank transfer with one, and `not_the_price` for the owner's record of a transfer other than the price;
   - 502 `payment_provider_unavailable`;
+  - 502 `owner_not_reached` (a request for a meeting, above);
   - 503 `storage_unavailable`;
   - 500 `internal_error`.
 
-  The site tells apart those it has something to say about (`web/src/scripts/booking-api.ts`); for the rest it shows "something went wrong on our side".
+  The site tells apart those it has something to say about (`web/src/scripts/api.ts`); for the rest it shows "something went wrong on our side".
 - On Cloud Run every log line is JSON with its `severity` (`RITIS_LOG_FORMAT=json`). Each error alerts the owner by email (infra/).
 
 ## Locally
@@ -92,6 +93,10 @@ The flag «told paid, but reading the order does not show it» means Lava's noti
 2. Paid there: nothing to do, the next read records it within the hour. Still not recorded a day later: look in the API's log for «could not read the payment of booking» with this booking's id. If it is there, the invoice cannot be read, and the line says why: a fault of ours if we refuse Lava's answer. If not, Lava's invoice and its notice disagree, a question for Lava's support.
 3. Not paid there: tell the customer. Then wait until Lava has stopped telling: more than six hours after its first notice, the time `announced_paid_at` holds. Each telling before that is refused (409, or 502 while the invoice cannot be read) and would set the field again, with no new notice: the booking is flagged already. Then, in the Firestore console, set that attempt's `announced_paid_at` to null and add 1 to the booking's `version`, so that a read already under way cannot write over the edit. The sweep's next read of the booking stores it again: it leaves the sweep's queue and, if no money moved, gets back its deletion date, 30 days after the last try to pay. The booking stays flagged and takes no payment: to pay after all, the customer books again.
 
+## Requests for a meeting
+
+`POST /api/meetings` takes the site's form (name, contact, convenient time, what the project is about, the format if chosen, the language) and hands it to the owner's messenger within the request. Nothing stores it, the log gets only the format, and 204 means the messenger took it. If it did not, the answer is 502 `owner_not_reached`: the site tells the visitor so and shows the owner's email, and the logged error mails the owner. There is no idempotency key: a request sent again after a lost answer is a second message. Anyone can send the form, and its text reaches the owner's chat as plain text, links without previews; the honeypot stops only simple bots.
+
 ## Owner notices
 
 The booking records four kinds of notice: a payment, a refund of any part of it (also one the owner did not make, such as a reversal by the bank), each new flag for a human, and a booking awaiting a bank transfer. Each is recorded in the same write as the change. A notice leaves the booking only after the messenger took it, so it is delivered at least once and never lost. Delivery is tried right after the change. A failing messenger, or a bug in it, never fails the request that recorded the money.
@@ -102,7 +107,9 @@ The messenger is Telegram (`RITIS_TELEGRAM_BOT_TOKEN`, `RITIS_TELEGRAM_CHAT_ID`)
 - a payment or a refund: the booking number, format, name and contact; a payment also the amount;
 - a transfer awaited: the booking number, format and amount only. Anyone can book one, so it carries nothing a stranger typed;
 - a flag: the number and the reason;
-- never the description of the task.
+- a request for a meeting: the whole form, the description of the project included.
+
+A booking's notice never carries more than its line above.
 
 The bot token is part of Telegram's URL: httpx's request log is silenced and errors carry no URL. On Cloud Run the API refuses to start in any of these cases:
 - without Firestore, Telegram, the sweep token or the owner's token;

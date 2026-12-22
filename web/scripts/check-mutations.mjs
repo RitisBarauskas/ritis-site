@@ -1,11 +1,11 @@
 // Prove that the browser tests can fail: break each key rule of the booking flow and expect its
-// own tests to catch it. Run from web/: npm run mutations
+// own tests to catch it. Run from web/: npm run mutations [-- --shard I/N]
 //
 // A mutant counts as caught only when its named tests run and fail. A mutant that breaks the
 // build or a page script (the guard in tests/e2e/fixtures.ts marks that), or names no test, is
 // reported as broken, not as caught; one mutant breaks a script on purpose, so that this path is
 // proven on every run. Each fragment must occur exactly once in its file, so a refactoring that
-// moves a rule makes this script fail loudly until the mutation is updated. The original of the
+// moves a rule makes this script fail at once, naming every such row, until the mutation is updated. The original of the
 // file being mutated is kept in .mutation-backup until it is restored, so a run killed half-way
 // is repaired by the next one.
 import { spawnSync } from 'node:child_process';
@@ -27,14 +27,16 @@ class Mutation {
     Object.assign(this, { file, original, mutant, caughtBy, expected });
   }
 
+  /** Whether the fragment occurs exactly once in its file. */
+  applies() {
+    return readFileSync(root + this.file, 'utf8').split(this.original).length === 2;
+  }
+
   /** Write the mutant and return the file's original bytes, to be restored as they were. */
   apply() {
     const path = root + this.file;
     const original = readFileSync(path);
     const source = original.toString('utf8');
-    if (source.split(this.original).length !== 2) {
-      throw new Error(`${this.file}: fragment not found exactly once: ${this.original}`);
-    }
     writeFileSync(BACKUP, JSON.stringify({ path, original: original.toString('base64') }));
     // A function, not a string: a replacement string would expand $& and the like.
     writeFileSync(path, source.replace(this.original, () => this.mutant));
@@ -48,8 +50,10 @@ class Mutation {
 }
 
 const M = (...args) => new Mutation(...args);
-const DIALOG = 'src/components/BookingDialog.astro';
+const FORM = 'src/components/PaymentForm.astro';
+const MEETING = 'src/components/MeetingDialog.astro';
 const API = 'src/scripts/booking-api.ts';
+const ASK = 'src/scripts/api.ts';
 const PAGE = 'src/scripts/booking-page.ts';
 const RU = 'src/i18n/ru.ts';
 const CLIENT_TEXT = 'src/i18n/client.ts';
@@ -68,27 +72,44 @@ const VISIT = 'src/scripts/visit.ts';
 const TRAIL = 'src/scripts/booking-trail.ts';
 
 const MUTATIONS = [
-  // The booking dialog.
-  M(DIALOG, 'if (payload !== this.payload) {', 'if (true) {', 'сбой платёжного сервиса: понятное сообщение и повтор'),
-  M(DIALOG, 'if (payload !== this.payload) {', "if (this.key === '') {", 'исправленная после сбоя анкета'),
-  M(DIALOG, 'id="consent" required>', 'id="consent">', 'без согласия с офертой'),
-  M(DIALOG, 'start_immediately: startNow.checked,', 'start_immediately: false,', 'анкета уходит в API и ведёт на страницу оплаты'),
-  M(DIALOG, 'language: locale,', "language: 'ru',", 'бронь на английском без открытой оплаты'),
-  M(DIALOG, 'tabindex="-1" autocomplete="off"', 'autocomplete="off"', 'ловушка для ботов'),
-  M(DIALOG, "booking.checkout_url ?? `${localized(locale, '/booking/')}?id=", "booking.checkout_url ?? `${localized(locale, '/')}?id=", 'повтор уже оплаченной анкеты'),
-  M(DIALOG, 'if (!event.persisted) return;', 'return;', 'возврат со страницы оплаты кнопкой «Назад» окно брони'),
-  M(DIALOG, "dlg.addEventListener('close', () => pending?.abort());", "dlg.addEventListener('close', () => {});", 'пока ждём API, анкету не поправить'),
-  M(DIALOG, 'if (cancel.signal.aborted) return;', 'if (false) return;', 'пока ждём API, анкету не поправить'),
-  M(DIALOG, 'fields.disabled = true;', 'fields.disabled = false;', 'пока ждём API, анкету не поправить'),
-  M(DIALOG, String.raw`required maxlength="100" pattern=".*\S.*"`, 'required maxlength="100"', 'имя из одних пробелов'),
-  M(DIALOG, 'button.textContent = payButtonIn(text, button.value, byTransfer)(prices[chosen]);', 'button.textContent = payButtonIn(text, button.value, byTransfer)(prices.start);', 'формат launch: к оплате'),
+  // The meeting dialog: the owner has the request, or the visitor knows that they do not.
+  M(MEETING, 'format: format.value === UNDECIDED ? null : format.value,', 'format: format.value,', 'хватает имени и контакта'),
+  M(MEETING, "convenient_time: field('convenient_time'),", "convenient_time: '',", 'форма уходит в API целиком'),
+  M(MEETING, 'if (form.hidden || fields.disabled) return;', '', 'заявка на встречу посчитана'),
+  M(MEETING, 'fields.disabled = true;', '', 'окно закрыли, пока заявка в пути'),
+  M(MEETING, 'failed.hidden = false;', '', 'заявка не дошла'),
+  M(MEETING, 'send.textContent = sendLabel;', '', 'заявка не дошла'),
+  M('src/scripts/meeting-api.ts', "if (status !== 204) throw new ApiError('server');", '', 'чужой ответ «OK»'),
+  M(ASK, "['owner_not_reached', 'owner_away'],", '', 'заявка не дошла'),
+  M(MEETING, 'tabindex="-1" autocomplete="off"', 'autocomplete="off"', 'ловушка для ботов в окне встречи'),
+  M(MEETING, String.raw`required maxlength="100" pattern=".*\S.*"`, 'required maxlength="100"', 'поле name из'),
+  M(MEETING, "if (window.ritisEarlyBooking) openFor(window.ritisEarlyBooking, 'page');", '', 'кнопка брони, нажатая до загрузки скриптов'),
+  M(MEETING, "import { tell } from '../scripts/happened';", "import { statistics } from '../scripts/statistics'; const tell = statistics.tell;", 'блокировщик не пустил статистику'),
+  M(MEETING, 'trail.sending();', '', 'заявка на встречу посчитана'),
+  M(TRAIL, "this.tell('booking_sent', { format });", '', 'заявка на встречу посчитана'),
+  // The payment page.
+  M(FORM, "if ([...format.options].some((option) => option.value === agreed)) format.value = agreed!;", '', 'ссылка /pay/?format=launch'),
+  M(FORM, "if ([...format.options].some((option) => option.value === agreed)) format.value = agreed!;", 'if (agreed) format.value = agreed;', 'ссылка /pay/?format=teardown', 'BROKEN (script)'),
+  M(FORM, "if (booking.checkout_url) tell('checkout_opened', { format: request.format, currency: request.currency });", '', 'сбой оплаты и уход на неё посчитаны'),
+  M('src/pages/[...locale]/pay/index.astro', ' unlisted>', '>', 'в карте сайта все страницы'),
+  M(FORM, 'if (payload !== this.payload) {', 'if (true) {', 'сбой платёжного сервиса: понятное сообщение и повтор'),
+  M(FORM, 'if (payload !== this.payload) {', "if (this.key === '') {", 'исправленная после сбоя анкета'),
+  M(FORM, 'id="consent" required>', 'id="consent">', 'без согласия с офертой'),
+  M(FORM, 'start_immediately: startNow.checked,', 'start_immediately: false,', 'анкета уходит в API и ведёт на страницу оплаты'),
+  M(FORM, 'language: locale,', "language: 'ru',", 'оплата на английском без открытой оплаты'),
+  M(FORM, 'tabindex="-1" autocomplete="off"', 'autocomplete="off"', 'ловушка для ботов людям'),
+  M(FORM, "booking.checkout_url ?? `${localized(locale, '/booking/')}?id=", "booking.checkout_url ?? `${localized(locale, '/')}?id=", 'повтор уже оплаченной анкеты'),
+  M(FORM, 'if (!event.persisted) return;', 'return;', 'возврат со страницы оплаты кнопкой «Назад» страница оплаты'),
+  M(FORM, 'fields.disabled = true;', 'fields.disabled = false;', 'пока ждём API, анкету не поправить'),
+  M(FORM, String.raw`required maxlength="100" pattern=".*\S.*"`, 'required maxlength="100"', 'имя из одних пробелов'),
+  M(FORM, 'button.textContent = payButtonIn(text, button.value, byTransfer)(prices[chosen]);', 'button.textContent = payButtonIn(text, button.value, byTransfer)(prices.start);', 'формат launch: к оплате'),
   // What the booking is charged in and where its receipt goes.
-  M(DIALOG, 'requestFrom(new FormData(form), submit.value)', "requestFrom(new FormData(form), 'EUR')", 'российская карта платит в рублях'),
-  M(DIALOG, "email: byTransfer ? null : field('email'),", 'email: null,', 'анкета уходит в API и ведёт на страницу оплаты'),
-  M(DIALOG, 'id="email" required ', 'id="email" ', 'без почты для платёжного сервиса'),
-  M(DIALOG, '{!byTransfer && <label>{t.email}', '{<label>{t.email}', 'окно не спрашивает почту'),
-  M(DIALOG, "if (event.key === 'Enter' && event.target instanceof HTMLInputElement && payButtons.length > 1) {", 'if (false) {', 'Enter в поле не выбирает'),
-  M(DIALOG, ' && payButtons.length > 1) {', ') {', 'Enter в поле отправляет анкету'),
+  M(FORM, 'requestFrom(new FormData(form), submit.value)', "requestFrom(new FormData(form), 'EUR')", 'российская карта платит в рублях'),
+  M(FORM, "email: byTransfer ? null : field('email'),", 'email: null,', 'анкета уходит в API и ведёт на страницу оплаты'),
+  M(FORM, 'id="email" required ', 'id="email" ', 'без почты для платёжного сервиса'),
+  M(FORM, '{!byTransfer && <label>{t.email}', '{<label>{t.email}', 'страница не спрашивает почту'),
+  M(FORM, "if (event.key === 'Enter' && event.target instanceof HTMLInputElement && payButtons.length > 1) {", 'if (false) {', 'Enter в поле не выбирает'),
+  M(FORM, ' && payButtons.length > 1) {', ') {', 'Enter в поле отправляет анкету'),
   M('src/scripts/booking-api.ts', "typeof view.amount_minor === 'number' &&", '', 'API ответил без суммы'),
   M('src/scripts/booking-api.ts', "typeof view.currency === 'string' &&", '', 'API ответил без валюты'),
   M('src/scripts/booking-api.ts', "(view.transfer_by === null || typeof view.transfer_by === 'string') &&", '', 'API ответил без срока перевода'),
@@ -104,26 +125,26 @@ const MUTATIONS = [
   M(PAGE, 'this.awaitedTransfer = awaitingTransfer(booking) ? booking : null;', 'this.awaitedTransfer = null;', 'перевод отметили, пока вкладка открыта'),
   M(PAGE, 'this.showBooking(this.awaitedTransfer);', 'return;', 'в срок API недоступен'),
   M(PAGE, 'if (!this.shownTransfer && !gone) this.deadlineTimer = setTimeout(() => void this.readAgain(), DEADLINE_CHECK_MS);', '', 'реквизиты убраны без ответа API'),
-  M(PAGE, "const gone = BookingApiError.failureOf(error) === 'not_found';", 'const gone = false;', 'бронь, которой у API больше нет'),
+  M(PAGE, "const gone = ApiError.failureOf(error) === 'not_found';", 'const gone = false;', 'бронь, которой у API больше нет'),
   M(PAGE, 'if (read < this.answered) return;', '', 'ответ, пришедший позже нового'),
   M(API, 'if (Number.isFinite(serverTime)) this.clockOffsetMs = serverTime - Date.now();', '', 'часы устройства'),
   M('src/pages/[...locale]/booking/index.astro', '() => Date.now() + api.clockOffsetMs,', '() => Date.now(),', 'часы устройства'),
-  M('src/pages/[...locale]/booking/index.astro', "minute: '2-digit', timeZoneName: 'short' };", "minute: '2-digit' };", 'окно не спрашивает почту, бронирует и ведёт к реквизитам'),
-  M(PAGE, "due.textContent = actions.transfer.transfer_by ? this.moment(actions.transfer.transfer_by) : '';", "due.textContent = '';", 'окно не спрашивает почту, бронирует и ведёт к реквизитам'),
+  M('src/pages/[...locale]/booking/index.astro', "minute: '2-digit', timeZoneName: 'short' };", "minute: '2-digit' };", 'страница не спрашивает почту, бронирует и ведёт к реквизитам'),
+  M(PAGE, "due.textContent = actions.transfer.transfer_by ? this.moment(actions.transfer.transfer_by) : '';", "due.textContent = '';", 'страница не спрашивает почту, бронирует и ведёт к реквизитам'),
   M('src/pages/[...locale]/booking/index.astro', '@media (max-width:520px){.transfer{grid-template-columns:1fr;gap:2px}.transfer dd+dt{margin-top:10px}}', '', 'на телефоне счёт и номер брони не рассыпаются по буквам'),
-  M(DIALOG, 'pattern="[^@\\s]+@[^@\\s]+\\.[^@\\s]+" ', '', 'почта без домена для платёжного сервиса'),
+  M(FORM, 'pattern="[^@\\s]+@[^@\\s]+\\.[^@\\s]+" ', '', 'почта без домена для платёжного сервиса'),
   // A language whose card buttons leave out a currency it sells in must not build: without the
   // guard the dialog would quietly stop selling in it, and the tests would catch that instead.
   M(CLIENT_TEXT, "    { currency: 'EUR', button: (price) => `Зарубежной картой — ${price} →` },", '', 'анкета уходит в API', 'BROKEN (exit 1)'),
   // The dialog's build check stops a language whose cards and catalog disagree, either way.
   M('src/site.config.ts', 'return [catalog.currency[locale], ...(also[locale] ?? [])];', 'return [catalog.currency[locale]];', 'российская карта платит в рублях', 'BROKEN (exit 1)'),
-  M('src/site.config.ts', 'return [catalog.currency[locale], ...(also[locale] ?? [])];', "return [catalog.currency[locale], ...(also[locale] ?? []), ...(locale === 'en' ? ['RUB'] : [])];", 'бронь на английском', 'BROKEN (exit 1)'),
-  M(DIALOG, '{buttonCurrencies.map((currency) => (', '{buttonCurrencies.slice(1).map((currency) => (', 'российская карта платит в рублях'),
+  M('src/site.config.ts', 'return [catalog.currency[locale], ...(also[locale] ?? [])];', "return [catalog.currency[locale], ...(also[locale] ?? []), ...(locale === 'en' ? ['RUB'] : [])];", 'оплата на английском', 'BROKEN (exit 1)'),
+  M(FORM, '{buttonCurrencies.map((currency) => (', '{buttonCurrencies.slice(1).map((currency) => (', 'российская карта платит в рублях'),
   // A currency twice in the catalog (which the API's validator refuses) would pass a count alone.
   M('src/site.config.ts', 'return [catalog.currency[locale], ...(also[locale] ?? [])];', "return [catalog.currency[locale], ...(locale === 'ru' ? [catalog.currency[locale]] : (also[locale] ?? []))];", 'российская карта платит в рублях', 'BROKEN (exit 1)'),
-  M('src/site.config.ts', '(catalog.paid_by_transfer as string[]).includes(catalog.currency[locale]);', 'false;', 'окно не спрашивает почту'),
+  M('src/site.config.ts', '(catalog.paid_by_transfer as string[]).includes(catalog.currency[locale]);', 'false;', 'страница не спрашивает почту'),
   M(CLIENT_TEXT, "Сумма засчитается в «Фундамент», если вы его закажете.'", "'", 'формат foundation: к оплате'),
-  M(RU, '<a href="${offer}" target="_blank">оферту</a>', '<a href="#" target="_blank">оферту</a>', 'юридические страницы [ru] согласие в окне брони'),
+  M(RU, '<a href="${offer}" target="_blank">оферту</a>', '<a href="#" target="_blank">оферту</a>', 'юридические страницы [ru] согласие на странице оплаты'),
   // What is told of a visit, and what is not.
   M(SENDER, "cookieless_mode: 'always',", '', 'открытая страница посчитана'),
   M(SENDER, 'if (origin !== window.location.origin) return `${origin}/`;', '', 'открытая страница посчитана'),
@@ -138,9 +159,7 @@ const MUTATIONS = [
   M(STATISTICS, " || navigator.doNotTrack === '1'", '', 'браузер просит не отслеживать (Do Not Track)'),
   M(READING, 'Math.min(now, this.stirred + IDLE_MS)', 'now', 'прочитанный раздел посчитан'),
   M(VISIT, "if (link.protocol === 'mailto:')", 'if (true)', 'уход по ссылке посчитан'),
-  M(DIALOG, "import { tell } from '../scripts/happened';", "import { statistics } from '../scripts/statistics'; const tell = statistics.tell;", 'блокировщик не пустил статистику'),
   M(TRAIL, 'this.lastField = field;', '', 'брошенная анкета'),
-  M(DIALOG, 'if (booking.checkout_url) trail.paying(request.format, request.currency);', '', 'сбой и уход на оплату посчитаны'),
   // The legal pages.
   M('src/components/Footer.astro', "<a href={localized(locale, '/refund/')}>{t.refund}</a>", '<a href="#">{t.refund}</a>', 'юридические страницы [ru] ссылка «Возврат» в подвале'),
   M(RU_OFFER, '<RefundTerms />', '<ol class="refund"><li>Иначе.</li></ol>', 'юридические страницы [ru] условия возврата в оферте и на своей странице'),
@@ -148,13 +167,13 @@ const MUTATIONS = [
   M(RU_OFFER, '<a href="/refund/">условия возврата</a>', '<a href="/refnd/">условия возврата</a>', 'внутренние ссылки ведут на существующие страницы'),
   M(RU_OFFER, '<h2 id="refund">', '<h2>', 'внутренние ссылки ведут на существующие страницы'),
   // What each failure of the API turns into.
-  M(API, "if (status === 422 && Array.isArray(detail)) return 'invalid';", "if (false) return 'invalid';", 'API не принял анкету'),
-  M(API, "['payment_provider_unavailable', 'provider_down'],", '', 'сбой платёжного сервиса'),
-  M(API, "if (status === 429) return 'rate_limited';", '', 'слишком много запросов'),
-  M(API, "new BookingApiError(timedOut ? 'timeout' : 'network');", "new BookingApiError('server');", 'нет связи с сервером'),
-  M(API, "new BookingApiError(timedOut ? 'timeout' : 'network');", "new BookingApiError('network');", 'API молчит'),
-  M(API, "if (typeof detail === 'string')", "if (status === 404) return 'not_found'; if (typeof detail === 'string')", 'по адресу API ничего нет'),
-  M(API, 'if (response.ok && isBookingView(body)) return body;', 'if (response.ok) return body as BookingView;', 'API ответил непонятно'),
+  M(ASK, "if (status === 422 && Array.isArray(detail)) return 'invalid';", "if (false) return 'invalid';", 'API не принял анкету'),
+  M(ASK, "['payment_provider_unavailable', 'provider_down'],", '', 'сбой платёжного сервиса'),
+  M(ASK, "if (status === 429) return 'rate_limited';", '', 'слишком много запросов'),
+  M(ASK, "new ApiError(timedOut ? 'timeout' : 'network');", "new ApiError('server');", 'нет связи с сервером'),
+  M(ASK, "new ApiError(timedOut ? 'timeout' : 'network');", "new ApiError('network');", 'API молчит'),
+  M(ASK, "if (typeof detail === 'string')", "if (status === 404) return 'not_found'; if (typeof detail === 'string')", 'по адресу API ничего нет'),
+  M(API, "if (!isBookingView(body)) throw new ApiError('server');", '', 'API ответил непонятно'),
   M(API, '(PAYMENTS as readonly unknown[]).includes(view.payment) &&', '', 'API ответил без способа оплаты'),
   // The booking page.
   M(PAGE, 'if (!id || !BOOKING_ID.test(id)) {', 'if (!id) {', 'ссылка без брони не ходит в API'),
@@ -167,11 +186,11 @@ const MUTATIONS = [
   M(PAGE, 'retry: booking.can_retry_payment,', 'retry: true,', 'оплачено'),
   M(PAGE, 'resume: inFlight(booking) ? booking.checkout_url : null,', 'resume: null,', 'оплата открыта: можно вернуться к ней'),
   // A booking paid by bank transfer: the account and the reference, and no asking again.
-  M(PAGE, 'if (awaitingTransfer(booking)) {', 'if (false) {', 'окно не спрашивает почту, бронирует и ведёт к реквизитам'),
+  M(PAGE, 'if (awaitingTransfer(booking)) {', 'if (false) {', 'страница не спрашивает почту, бронирует и ведёт к реквизитам'),
   M(PAGE, "booking.payment === 'card' && booking.status === 'awaiting_payment' && !booking.can_retry_payment;", "booking.status === 'awaiting_payment' && !booking.can_retry_payment;", 'пока ждёт перевод, страница не спрашивает API снова'),
   M(PAGE, 'details.hidden = !actions.transfer;', 'details.hidden = false;', 'перевод отмечен: бронь оплачена, реквизиты не показаны'),
-  M(PAGE, 'reference.textContent = actions.transfer.id;', "reference.textContent = '';", 'окно не спрашивает почту, бронирует и ведёт к реквизитам'),
-  M(PAGE, 'this.money(actions.transfer.amount_minor, actions.transfer.currency)', "this.money(actions.transfer.amount_minor, 'EUR')", 'окно не спрашивает почту, бронирует и ведёт к реквизитам'),
+  M(PAGE, 'reference.textContent = actions.transfer.id;', "reference.textContent = '';", 'страница не спрашивает почту, бронирует и ведёт к реквизитам'),
+  M(PAGE, 'this.money(actions.transfer.amount_minor, actions.transfer.currency)', "this.money(actions.transfer.amount_minor, 'EUR')", 'страница не спрашивает почту, бронирует и ведёт к реквизитам'),
   M(PAGE, 'this.view.retry.hidden = !actions.retry;', 'this.view.retry.hidden = true;', 'Оплата не прошла: «Оплатить снова»'),
   M(PAGE, "if (failure === 'conflict') return this.watch(id);", 'if (false) return this.watch(id);', '«Оплатить снова», а бронь тем временем оплачена'),
   M(PAGE, "{ retry: failure !== 'not_found' });", '{});', '«Оплатить снова», а платёжный сервис не отвечает'),
@@ -200,11 +219,10 @@ const MUTATIONS = [
   M(MODELS, '.idea{margin-top:20px;', '.idea{position:sticky;top:100px;margin-top:20px;', 'на ширине 1440 при прокрутке'),
   M('src/styles/tokens.css', '--measure:33em', '--measure:60em', 'на ширине 1440 строка не длиннее'),
   M(BASE, '<html lang={locale}>', '<html lang="ru">', 'страницы [en] /en/: объявляет свой язык'),
-  M(BASE, "window.ritisEarlyBooking = trigger.getAttribute('data-book') || 'start';", '', 'кнопка брони, нажатая до загрузки скриптов'),
-  M(DIALOG, "if (window.ritisEarlyBooking) openFor(window.ritisEarlyBooking, 'page');", '', 'кнопка брони, нажатая до загрузки скриптов'),
+  M(BASE, "window.ritisEarlyBooking = trigger.getAttribute('data-book') || 'undecided';", '', 'кнопка брони, нажатая до загрузки скриптов'),
   M(BASE, 'hreflang={l} href={alternate(l)}', 'hreflang={l} href={alternate(DEFAULT_LOCALE)}', 'каждая страница называет поисковикам себя'),
-  M(CLIENT_TEXT, 'return isLocale(lang) ? lang : DEFAULT_LOCALE;', 'return DEFAULT_LOCALE;', 'бронь на английском окно говорит'),
-  M(DIALOG, "booking.checkout_url ?? `${localized(locale, '/booking/')}?id=", 'booking.checkout_url ?? `/booking/?id=', 'бронь на английском без открытой оплаты'),
+  M(CLIENT_TEXT, 'return isLocale(lang) ? lang : DEFAULT_LOCALE;', 'return DEFAULT_LOCALE;', 'оплата на английском страница говорит'),
+  M(FORM, "booking.checkout_url ?? `${localized(locale, '/booking/')}?id=", 'booking.checkout_url ?? `/booking/?id=', 'оплата на английском без открытой оплаты'),
   M('src/site.config.ts', "return others.length ? `(${others.join(', ')})` : '';", "return others.join(', ');", '[ru] цены из каталога'),
   M('src/site.config.ts', "formats[format].from_minor ?? booked(format)", "booked(format)", '[ru] цены из каталога'),
   M('src/sections/Faq.astro', 'prices: shownPricesIn(locale)', 'prices: pricesIn(locale)', 'и в тексте цена в евро', 'BROKEN (exit 1)'),
@@ -238,7 +256,7 @@ const MUTATIONS = [
   M('../firebase.json', '{ "key": "X-Content-Type-Options", "value": "nosniff" },', '{ "key": "X-Robots-Tag", "value": "noindex" },', 'поисковикам закрыт только API'),
   M('public/robots.txt', 'Disallow: /api/', 'Disallow: /', 'поисковикам закрыт только API'),
   // Proves the broken-script path: this one must not count as caught.
-  M(DIALOG, "byId('book-fields', HTMLFieldSetElement)", "byId('no-such-id', HTMLFieldSetElement)", 'анкета уходит в API', 'BROKEN (script)'),
+  M(FORM, "byId('pay-fields', HTMLFieldSetElement)", "byId('no-such-id', HTMLFieldSetElement)", 'анкета уходит в API', 'BROKEN (script)'),
 ];
 
 function restoreInterruptedRun() {
@@ -277,15 +295,30 @@ function verdict({ code, failed, scriptBroken }) {
   return `BROKEN (exit ${code})`;
 }
 
+/** `--shard I/N`: every N-th mutation from the I-th, counting from 0, so that N machines share the work. */
+function shard(args) {
+  if (!args.length) return { place: 0, total: 1 };
+  const [, place, total] = (args.length === 2 && args[0] === '--shard' && /^(\d+)\/(\d+)$/.exec(args[1])) || [];
+  if (!(Number(place) < Number(total))) throw new Error('usage: check-mutations.mjs [--shard I/N], I from 0 to N - 1');
+  return { place: Number(place), total: Number(total) };
+}
+
 function main() {
   restoreInterruptedRun();
-  const named = run([...new Set(MUTATIONS.map((m) => m.caughtBy))]);
-  if (named.code !== 0 || named.passed === 0) {
-    console.log('the named tests are not green without mutations; fix that first');
-    return 1;
+  const stale = MUTATIONS.filter((mutation) => !mutation.applies());
+  for (const { file, original } of stale) console.log(`${file}: fragment not found exactly once: ${original}`);
+  if (stale.length) return 1;
+  const { place, total } = shard(process.argv.slice(2));
+  if (place === 0) {
+    const named = run([...new Set(MUTATIONS.map((m) => m.caughtBy))]);
+    if (named.code !== 0 || named.passed === 0) {
+      console.log('the named tests are not green without mutations; fix that first');
+      return 1;
+    }
   }
+  const mine = [...MUTATIONS.entries()].filter(([index]) => index % total === place);
   let wrong = 0;
-  MUTATIONS.forEach((mutation, index) => {
+  mine.forEach(([index, mutation]) => {
     const original = mutation.apply();
     let outcome;
     try {
@@ -297,7 +330,7 @@ function main() {
     if (note) wrong += 1;
     console.log(`${String(index + 1).padStart(2)} ${outcome.padEnd(15)} ${mutation.file}: ${mutation.caughtBy}${note}`);
   });
-  console.log(`${MUTATIONS.length - wrong}/${MUTATIONS.length} as expected`);
+  console.log(`${mine.length - wrong}/${mine.length} as expected`);
   return wrong ? 1 : 0;
 }
 

@@ -1,0 +1,157 @@
+---
+// How work begins: a visitor asks for a meeting, and pays only once the two have agreed.
+import '../styles/form.css';
+import { contentIn } from '../i18n/content';
+import { localeOfUrl, localized } from '../i18n/locales';
+import { links } from '../site.config';
+
+const locale = localeOfUrl(Astro.url);
+const { dialog: t, formats } = contentIn(locale);
+---
+<dialog id="book" aria-labelledby="book-title">
+  <div class="dlg-head">
+    <h3 id="book-title">{t.title}</h3>
+    <button type="button" class="close" data-close aria-label={t.close}>✕</button>
+  </div>
+  <form class="dlg-body" id="book-form">
+    <p>{t.lead}</p>
+    <!-- Disabled as a whole while a request is in flight. -->
+    <fieldset class="form-fields" id="book-fields">
+      <!-- The API trims spaces: a name needs a character besides them, a contact three. -->
+      <label>{t.name}<input name="name" required maxlength="100" pattern=".*\S.*" autocomplete="name"></label>
+      <label>{t.contact}<input name="contact" required maxlength="200" pattern="\s*\S.+\S\s*"></label>
+      <label>{t.time}<input name="convenient_time" maxlength="200" placeholder={t.timePlaceholder}></label>
+      <label>{t.about}<textarea name="about" maxlength="2000" placeholder={t.aboutPlaceholder}></textarea></label>
+      <label>{t.format}
+        <select name="format" id="format">
+          <option value="undecided">{t.undecided}</option>
+          {Object.entries(formats).map(([value, name]) => <option value={value}>{name}</option>)}
+        </select>
+      </label>
+      <!-- Hidden from people; bots fill it in, and the API refuses the request. Named so that
+           autofill leaves it alone. -->
+      <div class="hp" aria-hidden="true"><label>{t.honeypot}<input name="leave_empty" tabindex="-1" autocomplete="off"></label></div>
+      <p class="form-error" role="alert" id="book-failed" hidden><span id="book-error"></span> {t.orWrite} <a href={`mailto:${links.email}`}>{links.email}</a></p>
+      <button class="btn btn-primary" type="submit" id="book-send">{t.send}</button>
+    </fieldset>
+    <p class="form-note" set:html={t.noteHtml(localized(locale, '/privacy/'))}></p>
+  </form>
+  <div class="dlg-body" id="book-done" role="status" tabindex="-1" hidden>
+    <p><b>{t.doneTitle}</b></p>
+    <p>{t.doneText}</p>
+    <button type="button" class="btn btn-ghost" data-close>{t.close}</button>
+  </div>
+</dialog>
+
+<script>
+  import { clientText, pageLocale } from '../i18n/client';
+  import { ApiError } from '../scripts/api';
+  import { BookingTrail } from '../scripts/booking-trail';
+  import { all, byId, partOf } from '../scripts/dom';
+  import { tell } from '../scripts/happened';
+  import { requestMeeting, type MeetingRequest } from '../scripts/meeting-api';
+
+  declare global {
+    interface Window {
+      ritisEarlyBooking?: string;
+      ritisBookingReady?: boolean;
+    }
+  }
+
+  /** The visitor has not chosen a format: the buttons that name none open the dialog with it. */
+  const UNDECIDED = 'undecided';
+
+  const locale = pageLocale();
+  const text = clientText(locale);
+  const dlg = byId('book', HTMLDialogElement);
+  const form = byId('book-form', HTMLFormElement);
+  const format = byId('format', HTMLSelectElement);
+  const fields = byId('book-fields', HTMLFieldSetElement);
+  const send = byId('book-send', HTMLButtonElement);
+  const failed = byId('book-failed', HTMLParagraphElement);
+  const errorText = byId('book-error', HTMLSpanElement);
+  const done = byId('book-done', HTMLDivElement);
+  const sendLabel = send.textContent;
+  const trail = new BookingTrail(tell);
+
+  function requestFrom(data: FormData): MeetingRequest {
+    const field = (name: string) => String(data.get(name) ?? '').trim();
+    return {
+      format: format.value === UNDECIDED ? null : format.value,
+      name: field('name'),
+      contact: field('contact'),
+      convenient_time: field('convenient_time'),
+      about: field('about'),
+      language: locale,
+      website: String(data.get('leave_empty') ?? ''),
+    };
+  }
+
+  // Closing the dialog does not stop a request on its way: it may have reached the owner already.
+  // Opened again, the dialog shows how it ended.
+  async function book(): Promise<void> {
+    const request = requestFrom(new FormData(form));
+    fields.disabled = true;
+    send.textContent = text.sending;
+    failed.hidden = true;
+    trail.sending();
+    try {
+      await requestMeeting(request);
+      trail.sent(format.value);
+      form.hidden = true;
+      done.hidden = false;
+      done.focus();
+    } catch (error) {
+      const failure = ApiError.failureOf(error);
+      trail.failed(failure);
+      errorText.textContent = text.failures[failure];
+      failed.hidden = false;
+      fields.disabled = false;
+      send.textContent = sendLabel;
+      send.focus();
+    }
+  }
+
+  function openFor(booking: string, part: string): void {
+    dlg.showModal();
+    // Sent, or on its way: there is nothing to fill in.
+    if (form.hidden || fields.disabled) return;
+    format.value = booking;
+    trail.opened(booking, part);
+  }
+
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    void book();
+  });
+  form.addEventListener('input', (event) => {
+    if (event.target instanceof Element) trail.touched(event.target.getAttribute('name') ?? 'none');
+  });
+  dlg.addEventListener('close', () => trail.left(format.value));
+  window.addEventListener('pagehide', () => trail.left(format.value));
+  for (const trigger of all('[data-book]')) {
+    trigger.addEventListener('click', (event) => {
+      event.preventDefault();
+      openFor(trigger.dataset.book ?? UNDECIDED, partOf(trigger));
+    });
+  }
+  // A click made before this script ran was kept by the layout (Base.astro): answer it now.
+  window.ritisBookingReady = true;
+  if (window.ritisEarlyBooking) openFor(window.ritisEarlyBooking, 'page');
+  for (const close of all('[data-close]', dlg)) close.addEventListener('click', () => dlg.close());
+  dlg.addEventListener('click', (event) => {
+    if (event.target === dlg) dlg.close();
+  });
+</script>
+
+<style>
+dialog{border:0;border-radius:var(--radius);padding:0;max-width:580px;width:calc(100% - 24px);background:var(--surface);color:var(--ink)}
+dialog::backdrop{background:rgba(10,13,15,.66)}
+.dlg-head{padding:24px 28px 0;display:flex;justify-content:space-between;align-items:start;gap:16px}
+.dlg-head h3{font:800 38px/1 var(--display)}
+:lang(ka) .dlg-head h3{font-size:26px;line-height:1.15;font-stretch:62.5%}
+.close{flex:none;width:40px;height:40px;margin:-6px -10px 0 0;border:0;background:none;color:inherit;font-size:20px;cursor:pointer}
+.dlg-body{padding:18px 28px 28px;display:grid;gap:16px;font-size:17px}
+.dlg-body > p{margin:0}
+#book-done:focus{outline:0}
+</style>

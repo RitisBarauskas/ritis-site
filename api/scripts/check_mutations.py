@@ -333,6 +333,37 @@ MUTATIONS = [
         "test_records_which_revision_of_the_offer_the_customer_accepted",
     ),
     M("http/schemas.py", 'raise ValueError("rejected")', "pass", "honeypot"),
+    # A request for a meeting: whole to the owner, or a failure the visitor sees.
+    M(
+        "http/errors.py",
+        'return answer("owner_not_reached", 502)',
+        'return answer("ok", 204)',
+        "test_a_request_the_messenger_refused_is_a_failure",
+    ),
+    M(
+        "http/meetings.py",
+        "inbox.meeting_requested(body.to_request())",
+        "body.to_request()",
+        "test_a_request_reaches_the_owner_whole_and_asks_for_no_payment",
+    ),
+    M(
+        "http/schemas.py",
+        "convenient_time=self.convenient_time,",
+        'convenient_time="",',
+        "test_a_request_reaches_the_owner_whole_and_asks_for_no_payment",
+    ),
+    M(
+        "adapters/telegram.py",
+        'lines += ["", request.about]',
+        "pass",
+        "test_a_meeting_request_carries_the_whole_form",
+    ),
+    M(
+        "main.py",
+        "meeting_inbox=notifier,",
+        "meeting_inbox=LoggingNotifier(),",
+        "test_a_meeting_request_goes_to_the_composed_messenger",
+    ),
     M(
         "settings.py",
         'if not (parts.scheme == "https" or local) or not parts.hostname:',

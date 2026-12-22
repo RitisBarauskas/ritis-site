@@ -11,6 +11,7 @@ from typing import Literal, assert_never
 from ritis_api.adapters.memory import InMemoryBookingRepository
 from ritis_api.domain.booking import Booking, NoticeKind, OwnerNotice
 from ritis_api.domain.identifiers import BookingId, OrderId
+from ritis_api.domain.meeting import MeetingRequest
 from ritis_api.domain.money import Money
 from ritis_api.domain.payment import Charged, NotCharged, Outcome, PaymentAttempt, PaymentReport
 from ritis_api.ports.notifications import NotifierError
@@ -188,6 +189,7 @@ class RecordingNotifier:
         self.refunded: list[str] = []
         self.review: list[str] = []
         self.awaiting_transfer: list[str] = []
+        self.meetings: list[MeetingRequest] = []
         self.broken = False
         self.tries = 0
 
@@ -206,6 +208,11 @@ class RecordingNotifier:
                 self.awaiting_transfer.append(booking.id)
             case _:
                 assert_never(notice.kind)
+
+    def meeting_requested(self, request: MeetingRequest) -> None:
+        if self.broken:
+            raise NotifierError("messenger is down")
+        self.meetings.append(request)
 
 
 class MarkingFails(InMemoryBookingRepository):

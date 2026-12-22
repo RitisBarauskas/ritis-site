@@ -1,14 +1,14 @@
 import type { Tell } from './happened';
 
-/** How far a visitor got in the booking dialog. Fields are named, never what is in them. */
+/** How far a visitor got in the meeting dialog. Fields are named, never what is in them. */
 export class BookingTrail {
-  private open = false;
+  private unfinished = false;
   private lastField = 'none';
 
   constructor(private readonly tell: Tell) {}
 
   opened(format: string, part: string): void {
-    this.open = true;
+    this.unfinished = true;
     this.lastField = 'none';
     this.tell('booking_opened', { format, part });
   }
@@ -17,23 +17,23 @@ export class BookingTrail {
     this.lastField = field;
   }
 
-  sent(format: string, currency: string): void {
-    this.tell('booking_sent', { format, currency });
+  /** On its way: closing the dialog now is not giving up. */
+  sending(): void {
+    this.unfinished = false;
+  }
+
+  sent(format: string): void {
+    this.tell('booking_sent', { format });
   }
 
   failed(reason: string): void {
+    this.unfinished = true;
     this.tell('booking_failed', { reason });
   }
 
-  /** On to the checkout: the page closes, and that is not leaving. */
-  paying(format: string, currency: string): void {
-    this.open = false;
-    this.tell('checkout_opened', { format, currency });
-  }
-
   left(format: string): void {
-    if (!this.open) return;
-    this.open = false;
+    if (!this.unfinished) return;
+    this.unfinished = false;
     this.tell('booking_left', { format, last_field: this.lastField });
   }
 }

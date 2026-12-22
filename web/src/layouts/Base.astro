@@ -7,14 +7,14 @@ import '../styles/tokens.css';
 import '../styles/base.css';
 import Header from '../components/Header.astro';
 import Footer from '../components/Footer.astro';
-import BookingDialog from '../components/BookingDialog.astro';
+import MeetingDialog from '../components/MeetingDialog.astro';
 import { contentIn } from '../i18n/content';
 import { DEFAULT_LOCALE, LOCALES, localeOfUrl, localized, withoutLocale, type Locale } from '../i18n/locales';
 
 interface Props {
   title: string;
   description: string;
-  /** Not for search engines: what it shows is one person's own. */
+  /** Not for search engines: a page for one person, by a link of their own. */
   unlisted?: boolean;
 }
 
@@ -56,13 +56,13 @@ const alternate = (l: Locale) => new URL(localized(l, path), Astro.site).href;
   })();
 </script>
 {/* Runs before the page's scripts load: a booking button clicked in that time (a slow
-    connection) is kept, and the booking dialog opens with it once its script runs. */}
+    connection) is kept, and the meeting dialog opens with it once its script runs. */}
 <script is:inline>
   document.addEventListener('click', (event) => {
     const trigger = event.target instanceof Element ? event.target.closest('[data-book]') : null;
     if (!trigger || window.ritisBookingReady) return;
     event.preventDefault();
-    window.ritisEarlyBooking = trigger.getAttribute('data-book') || 'start';
+    window.ritisEarlyBooking = trigger.getAttribute('data-book') || 'undecided';
   });
 </script>
 </head>
@@ -72,9 +72,10 @@ const alternate = (l: Locale) => new URL(localized(l, path), Astro.site).href;
   <slot />
 </main>
 <Footer />
-<BookingDialog />
+<MeetingDialog />
 
-<div class="mbar" data-part="bar"><a href="#book" class="btn btn-primary" data-book="start">{t.nav.cta}</a></div>
+{/* Not over a page where a customer is paying or reading what became of it. */}
+{!unlisted && <div class="mbar" data-part="bar"><a href="#book" class="btn btn-primary" data-book="undecided">{t.nav.cta}</a></div>}
 <script>
   import { hear, tell } from '../scripts/happened';
   import { statistics } from '../scripts/statistics';

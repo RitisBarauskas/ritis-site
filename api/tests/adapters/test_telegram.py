@@ -8,7 +8,15 @@ import httpx
 import pytest
 
 from ritis_api.adapters.telegram import TelegramNotifier
-from ritis_api.domain.booking import Booking, Customer, NoticeKind, OwnerNotice
+from ritis_api.domain.booking import (
+    Booking,
+    BookingFormat,
+    Customer,
+    Language,
+    NoticeKind,
+    OwnerNotice,
+)
+from ritis_api.domain.meeting import MeetingRequest
 from ritis_api.ports.notifications import NotifierError
 from tests.fakes import NOW
 from tests.support import booking
@@ -108,3 +116,50 @@ def test_a_refund_names_the_booking_and_the_customer() -> None:
 
     # A part as much as the whole: how much went back is in Lava's cabinet.
     assert texts == [f"Возврат по брони {'a' * 32}\nstart\nAnna <b> — @anna"]
+
+
+def test_a_meeting_request_carries_the_whole_form() -> None:
+    bodies: list[dict[str, object]] = []
+
+    def bot_api(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        return httpx.Response(200, json={"ok": True})
+
+    request = MeetingRequest(
+        name="Anna <b>",
+        contact="@anna",
+        convenient_time="weekdays after 18:00",
+        about="A shop, https://github.com/anna/shop",
+        language=Language.EN,
+        booking_format=BookingFormat.LAUNCH,
+    )
+    notifier(httpx.MockTransport(bot_api)).meeting_requested(request)
+
+    # Nothing else keeps it: what the message leaves out, the owner never learns.
+    assert bodies[0]["text"] == (
+        "Заявка на встречу\nAnna <b> — @anna\n"
+        "Удобное время: weekdays after 18:00\n"
+        "Формат: launch\nЯзык сайта: en\n\nA shop, https://github.com/anna/shop"
+    )
+    assert "parse_mode" not in bodies[0]
+
+
+def test_the_largest_meeting_request_fits_one_message() -> None:
+    texts: list[str] = []
+
+    def bot_api(request: httpx.Request) -> httpx.Response:
+        texts.append(json.loads(request.content)["text"])
+        return httpx.Response(200, json={"ok": True})
+
+    # The limits of the form (http/schemas.py).
+    request = MeetingRequest("n" * 100, "c" * 200, "t" * 200, "a" * 1999 + "Z", Language.RU)
+    notifier(httpx.MockTransport(bot_api)).meeting_requested(request)
+
+    assert texts[0].endswith("Z")
+
+
+def test_a_refused_meeting_request_is_a_notifier_error() -> None:
+    bot_api = httpx.MockTransport(lambda _: httpx.Response(500, json={"ok": False}))
+
+    with pytest.raises(NotifierError):
+        notifier(bot_api).meeting_requested(MeetingRequest("Anna", "@anna", "", "", Language.RU))

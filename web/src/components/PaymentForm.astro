@@ -1,0 +1,184 @@
+---
+// Paying for what was agreed at the meeting: the owner sends the link to this page (/pay/).
+import '../styles/form.css';
+import { clientText, payButtonIn } from '../i18n/client';
+import { contentIn } from '../i18n/content';
+import { localeOfUrl, localized } from '../i18n/locales';
+import { bookingPricesIn, currenciesOf, paidByTransfer } from '../site.config';
+
+const locale = localeOfUrl(Astro.url);
+const { formats, payment: t } = contentIn(locale);
+const text = clientText(locale);
+const byTransfer = paidByTransfer(locale);
+// A button for each currency the language takes: the kinds of card in the order its text lists them.
+// The cards and the catalog must agree both ways: a language sold in one currency has none, one
+// sold in several names each, and the language's texts promise what its cards say.
+const currencies = currenciesOf(locale);
+const cards = text.cards.map((card) => card.currency);
+const buttonCurrencies = cards.length ? cards : currencies;
+if (
+  (currencies.length > 1) !== (cards.length > 0) ||
+  buttonCurrencies.length !== currencies.length ||
+  // A currency twice in the catalog would let a card through that the catalog lacks.
+  new Set(currencies).size !== currencies.length ||
+  currencies.some((currency) => !buttonCurrencies.includes(currency))
+) {
+  throw new Error(`payment form: ${locale} has card buttons for ${cards.join(', ') || 'none'}, the catalog sells in ${currencies.join(', ')}`);
+}
+---
+<form id="pay-form">
+  <!-- Disabled as a whole while a request is in flight. -->
+  <fieldset class="form-fields" id="pay-fields">
+    <label>{t.formatLabel}
+      <select name="format" id="pay-format">
+        {Object.entries(formats).map(([value, name]) => <option value={value}>{name}</option>)}
+      </select>
+    </label>
+    <p class="pay" id="pay" aria-live="polite"></p>
+    <!-- The API trims spaces: a name needs a character besides them, a contact three. -->
+    <label>{t.name}<input name="name" required maxlength="100" pattern=".*\S.*"></label>
+    <label>{t.contact}<input name="contact" required maxlength="200" pattern="\s*\S.+\S\s*"></label>
+    <!-- The card provider asks for it; a transfer goes without. The pattern is the API's. -->
+    {!byTransfer && <label>{t.email}<input type="email" name="email" id="email" required minlength="6" maxlength="254" pattern="[^@\s]+@[^@\s]+\.[^@\s]+" autocomplete="email"></label>}
+    <!-- Hidden from people; bots fill it in, and the API refuses the request. Named so that
+         autofill leaves it alone. -->
+    <div class="hp" aria-hidden="true"><label>{t.honeypot}<input name="leave_empty" tabindex="-1" autocomplete="off"></label></div>
+    <label class="consent"><input type="checkbox" name="consent" id="consent" required><span set:html={t.consentHtml(localized(locale, '/offer/'), localized(locale, '/privacy/'))}></span></label>
+    <!-- Without this request the refund terms could not keep the cost of work already done. -->
+    <label class="consent"><input type="checkbox" name="start_immediately" id="start-now" required><span set:html={t.startNowHtml(localized(locale, '/refund/'))}></span></label>
+    <p class="form-error" id="pay-error" role="alert" hidden></p>
+    <div class="pay-in">
+      {buttonCurrencies.map((currency) => (
+        <button class="btn btn-primary" type="submit" value={currency} data-pay-in>{payButtonIn(text, currency, byTransfer)(bookingPricesIn(locale, currency).start)}</button>
+      ))}
+    </div>
+  </fieldset>
+  <p class="form-note">{t.note}</p>
+</form>
+
+<script>
+  import { clientText, pageLocale, payButtonIn } from '../i18n/client';
+  import { localized } from '../i18n/locales';
+  import { ApiError } from '../scripts/api';
+  import { BookingApi, type BookingRequest } from '../scripts/booking-api';
+  import { all, byId } from '../scripts/dom';
+  import { tell } from '../scripts/happened';
+  import { bookingPricesIn, paidByTransfer, shownBookingPricesIn, type PaidFormat } from '../site.config';
+
+  const locale = pageLocale();
+  const text = clientText(locale);
+  const byTransfer = paidByTransfer(locale);
+  const form = byId('pay-form', HTMLFormElement);
+  const format = byId('pay-format', HTMLSelectElement);
+  const pay = byId('pay', HTMLParagraphElement);
+  const fields = byId('pay-fields', HTMLFieldSetElement);
+  // One per currency the language takes; the one pressed is what the booking is charged in.
+  const payIn = all<HTMLButtonElement>('[data-pay-in]', form).map((button) => ({ button, prices: bookingPricesIn(locale, button.value) }));
+  const toPay = shownBookingPricesIn(locale);
+  const payButtons = payIn.map(({ button }) => button);
+  const consent = byId('consent', HTMLInputElement);
+  const startNow = byId('start-now', HTMLInputElement);
+  const errorText = byId('pay-error', HTMLParagraphElement);
+  const api = new BookingApi();
+
+  /**
+   * One Idempotency-Key per distinct request: a retry of the same request reuses it (the API
+   * answers with the same booking), a corrected form gets a new one.
+   */
+  class RequestKeys {
+    private key = '';
+    private payload = '';
+
+    for(request: BookingRequest): string {
+      const payload = JSON.stringify(request);
+      if (payload !== this.payload) {
+        this.payload = payload;
+        this.key = crypto.randomUUID();
+      }
+      return this.key;
+    }
+  }
+
+  const keys = new RequestKeys();
+  const bold = (content: string) => Object.assign(document.createElement('b'), { textContent: content });
+
+  function renderPay(): void {
+    // What paying now buys: packages open with the technical start, which counts towards them.
+    const chosen = format.value as PaidFormat;
+    pay.replaceChildren(bold(`${text.pay[chosen].label}: ${toPay[chosen]}`), text.pay[chosen].text);
+    for (const { button, prices } of payIn) {
+      button.textContent = payButtonIn(text, button.value, byTransfer)(prices[chosen]);
+    }
+  }
+
+  function requestFrom(data: FormData, currency: string): BookingRequest {
+    const field = (name: string) => String(data.get(name) ?? '').trim();
+    return {
+      format: format.value,
+      name: field('name'),
+      contact: field('contact'),
+      email: byTransfer ? null : field('email'),
+      currency,
+      consent: consent.checked,
+      start_immediately: startNow.checked,
+      language: locale,
+      website: String(data.get('leave_empty') ?? ''),
+    };
+  }
+
+  function settle(): void {
+    fields.disabled = false;
+    renderPay();
+  }
+
+  async function startPayment(submit: HTMLButtonElement): Promise<void> {
+    const request = requestFrom(new FormData(form), submit.value);
+    fields.disabled = true;
+    submit.textContent = text.opening;
+    errorText.hidden = true;
+    try {
+      const booking = await api.create(request, keys.for(request));
+      if (booking.checkout_url) tell('checkout_opened', { format: request.format, currency: request.currency });
+      // No open checkout: a transfer, or this request is past paying (repeated after paying,
+      // say), and the booking page tells where it stands.
+      window.location.assign(booking.checkout_url ?? `${localized(locale, '/booking/')}?id=${encodeURIComponent(booking.id)}`);
+    } catch (error) {
+      settle();
+      const failure = ApiError.failureOf(error);
+      tell('payment_failed', { reason: failure });
+      errorText.textContent = text.failures[failure];
+      errorText.hidden = false;
+      submit.focus();
+    }
+  }
+
+  // Back from the checkout restores this page from the back/forward cache as it was left.
+  window.addEventListener('pageshow', (event) => {
+    if (!event.persisted) return;
+    settle();
+  });
+
+  format.addEventListener('change', renderPay);
+  // The link the owner sends names the format agreed on: /pay/?format=launch.
+  const agreed = new URLSearchParams(window.location.search).get('format');
+  if ([...format.options].some((option) => option.value === agreed)) format.value = agreed!;
+  renderPay();
+
+  // Two ways to pay and neither the default: Enter in a field would pick the first silently.
+  form.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && event.target instanceof HTMLInputElement && payButtons.length > 1) {
+      event.preventDefault();
+    }
+  });
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const pressed = event.submitter;
+    void startPayment(pressed instanceof HTMLButtonElement && payButtons.includes(pressed) ? pressed : payButtons[0]);
+  });
+</script>
+
+<style>
+form{display:grid;gap:16px}
+.pay{border-inline-start:5px solid var(--accent);padding-inline-start:14px;font-size:17px;line-height:1.42}
+.pay-in{display:grid;gap:10px}
+</style>

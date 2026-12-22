@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures';
-import { agree, answer, booking, CHECKOUT, fakeCheckout, fillForm, ID, openDialog, payIn, statusSequence } from './booking-mocks';
+import { agree, answer, booking, CHECKOUT, fakeCheckout, fillForm, ID, openPayment, payIn, statusSequence } from './booking-mocks';
 
 // Playwright turns Chrome's back/forward cache off; browsers of real people keep it on,
 // and a page restored from it comes back exactly as it was left. Such a restore fires
@@ -7,12 +7,12 @@ import { agree, answer, booking, CHECKOUT, fakeCheckout, fillForm, ID, openDialo
 test.use({ launchOptions: { ignoreDefaultArgs: ['--disable-back-forward-cache'] } });
 
 test.describe('возврат со страницы оплаты кнопкой «Назад»', () => {
-  test('окно брони: анкету можно отправить снова', async ({ page }) => {
+  test('страница оплаты: анкету можно отправить снова', async ({ page }) => {
     await fakeCheckout(page);
     await page.route('**/api/bookings', (route) =>
       route.fulfill({ status: 201, json: booking('awaiting_payment', CHECKOUT) }),
     );
-    await openDialog(page);
+    await openPayment(page);
     await fillForm(page);
     await agree(page);
     await payIn(page).click();
@@ -21,7 +21,7 @@ test.describe('возврат со страницы оплаты кнопкой 
     await page.goBack({ waitUntil: 'commit' });
 
     // Still open: the page came back from the cache, not from a fresh load.
-    await expect(page.locator('#book')).toHaveAttribute('open');
+    await expect(page.locator('#pay-form [name="name"]')).toHaveValue('Тест');
     await expect(payIn(page)).toBeEnabled();
     await expect(payIn(page)).toHaveText('Зарубежной картой — 200 € →');
   });

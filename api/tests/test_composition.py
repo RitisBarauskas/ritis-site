@@ -264,6 +264,23 @@ def test_a_repeat_that_finds_the_payment_tells_the_owner() -> None:
     assert notifier.paid == [first["id"]]
 
 
+def test_a_meeting_request_goes_to_the_composed_messenger() -> None:
+    notifier = RecordingNotifier()
+    app = compose(
+        settings(),
+        provider=FakeProvider(),
+        repository=InMemoryBookingRepository(),
+        notifier=notifier,
+        clock=Clock(),
+        new_id=Ids(),
+    )
+    with TestClient(app) as client:
+        form = {"name": "Anna", "contact": "@anna", "language": "en"}
+        assert client.post("/api/meetings", json=form).status_code == 204
+
+    assert [request.contact for request in notifier.meetings] == ["@anna"]
+
+
 def test_a_booking_in_lari_tells_the_owner_through_the_same_messenger() -> None:
     # Composed with fakes: the transfer awaited goes where every other notice goes.
     notifier = RecordingNotifier()

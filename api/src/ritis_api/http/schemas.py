@@ -6,35 +6,65 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from ritis_api.domain.booking import Booking, BookingFormat, BookingStatus, Language
+from ritis_api.domain.meeting import MeetingRequest
 from ritis_api.domain.money import Currency
 
 BOOKING_ID_PATTERN = r"^[0-9a-f]{32}$"
 BookingIdParam = Annotated[str, Field(pattern=BOOKING_ID_PATTERN)]
 
 
-class BookingCreate(BaseModel):
+class SiteForm(BaseModel):
+    """What both forms of the site ask: who writes, how to answer, what about."""
+
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
-    format: BookingFormat
     name: str = Field(min_length=1, max_length=100)
     contact: str = Field(min_length=3, max_length=200)
+    about: str = Field(default="", max_length=2000)
+    # The site's language: the visitor is answered in it; the offer a customer read and the
+    # checkout are in it too.
+    language: Language
+    # Honeypot: hidden from people, filled in by bots.
+    website: str = Field(default="", max_length=200)
+
+    @field_validator("website")
+    @classmethod
+    def _honeypot_empty(cls, value: str) -> str:
+        if value:
+            raise ValueError("rejected")
+        return value
+
+
+class MeetingCreate(SiteForm):
+    # The format the visitor came for, if they chose one.
+    format: BookingFormat | None = None
+    convenient_time: str = Field(default="", max_length=200)
+
+    def to_request(self) -> MeetingRequest:
+        return MeetingRequest(
+            name=self.name,
+            contact=self.contact,
+            convenient_time=self.convenient_time,
+            about=self.about,
+            language=self.language,
+            booking_format=self.format,
+        )
+
+
+class BookingCreate(SiteForm):
+    format: BookingFormat
     # Where a card payment's receipt goes: the payment provider needs it. A booking paid by
     # bank transfer goes without.
     email: str | None = Field(
         default=None, min_length=6, max_length=254, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
     )
-    about: str = Field(default="", max_length=2000)
     links: str = Field(default="", max_length=1000)
     # The checkout requires the customer to accept the site's policies before paying.
     consent: bool
     # The refund terms keep the cost of work done only if the customer asked to start at once.
     start_immediately: bool
-    # The site's language: the offer the customer read is in it, and so is the checkout.
-    language: Language
     # The language's own or one it also sells in (roubles on Russian pages); none means its own.
     currency: Currency | None = None
-    # Honeypot: hidden from people, filled in by bots.
-    website: str = Field(default="", max_length=200)
 
     @field_validator("consent")
     @classmethod
@@ -48,13 +78,6 @@ class BookingCreate(BaseModel):
     def _start_requested(cls, value: bool) -> bool:
         if not value:
             raise ValueError("work starts right after payment, and the customer must ask for it")
-        return value
-
-    @field_validator("website")
-    @classmethod
-    def _honeypot_empty(cls, value: str) -> str:
-        if value:
-            raise ValueError("rejected")
         return value
 
 

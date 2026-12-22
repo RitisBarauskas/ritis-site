@@ -14,6 +14,7 @@ from ritis_api.app.open_booking import (
 )
 from ritis_api.app.record_transfer import NotThePriceError
 from ritis_api.domain.errors import BookingError
+from ritis_api.ports.notifications import NotifierError
 from ritis_api.ports.payments import PaymentProviderError
 from ritis_api.ports.storage import (
     BookingNotFoundError,
@@ -75,6 +76,12 @@ def install_error_handlers(app: FastAPI) -> None:
     async def provider_failed(_: Request, exc: Exception) -> JSONResponse:
         log.error("payment provider failed: %s", exc)
         return answer("payment_provider_unavailable", 502)
+
+    @app.exception_handler(NotifierError)
+    async def owner_not_reached(_: Request, exc: Exception) -> JSONResponse:
+        # An error, which the owner is mailed about: a customer was turned away.
+        log.error("a request for a meeting did not reach the owner: %s", exc)
+        return answer("owner_not_reached", 502)
 
     @app.exception_handler(StorageUnavailableError)
     async def storage_failed(_: Request, exc: Exception) -> JSONResponse:

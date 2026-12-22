@@ -62,6 +62,7 @@ def client(
             notices=DeliverNotices(repository=repository, notifier=notifier),
             clock=clock,
         ),
+        meeting_inbox=notifier,
         site_url="https://ritis.dev/",
         sweep_token=SWEEP_TOKEN,
         owner_token=OWNER_TOKEN,

@@ -32,7 +32,7 @@ from ritis_api.app.sweep import Sweep
 from ritis_api.cloud_logging import CloudLoggingFormatter
 from ritis_api.http.app import Lifespan, create_app
 from ritis_api.http.lava import lava_checkout_settings
-from ritis_api.ports.notifications import Notifier
+from ritis_api.ports.notifications import OwnerMessenger
 from ritis_api.ports.payments import PaymentProvider
 from ritis_api.ports.storage import BookingRepository
 from ritis_api.settings import Settings
@@ -72,7 +72,7 @@ def compose(
     *,
     provider: PaymentProvider,
     repository: BookingRepository,
-    notifier: Notifier,
+    notifier: OwnerMessenger,
     clock: Clock,
     new_id: IdFactory,
     lifespan: Lifespan | None = None,
@@ -122,6 +122,7 @@ def compose(
         ),
         record_transfer=RecordTransfer(repository=repository, notices=deliver_notices, clock=clock),
         sweep=sweep,
+        meeting_inbox=notifier,
         site_url=settings.site_url,
         sweep_token=settings.sweep_token.get_secret_value() if settings.sweep_token else None,
         owner_token=settings.owner_token.get_secret_value() if settings.owner_token else None,
@@ -152,7 +153,7 @@ def _repository(settings: Settings) -> BookingRepository:
     return InMemoryBookingRepository()
 
 
-def _notifier(settings: Settings, http: httpx.Client) -> Notifier:
+def _notifier(settings: Settings, http: httpx.Client) -> OwnerMessenger:
     if settings.telegram_bot_token is None or settings.telegram_chat_id is None:
         return LoggingNotifier()
     return TelegramNotifier(

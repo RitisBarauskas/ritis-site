@@ -10,7 +10,8 @@ import {
   fillForm,
   ID,
   inFlight,
-  openDialog,
+  openPayment,
+  payField,
   payIn,
   requested,
   statusSequence,
@@ -18,7 +19,7 @@ import {
 } from './booking-mocks';
 import { expect, test } from './fixtures';
 
-test.describe('оплата из окна брони', () => {
+test.describe('оплата по ссылке', () => {
   test('анкета уходит в API и ведёт на страницу оплаты', async ({ page }) => {
     const requests: Request[] = [];
     await fakeCheckout(page);
@@ -26,7 +27,7 @@ test.describe('оплата из окна брони', () => {
       requests.push(route.request());
       return route.fulfill({ status: 201, json: booking('awaiting_payment', CHECKOUT) });
     });
-    await openDialog(page);
+    await openPayment(page);
     await fillForm(page);
     await agree(page);
 
@@ -40,8 +41,6 @@ test.describe('оплата из окна брони', () => {
       format: 'start',
       name: 'Тест',
       contact: 'test@example.com',
-      about: '',
-      links: '',
       email: 'buyer@example.com',
       currency: 'EUR',
       consent: true,
@@ -58,10 +57,10 @@ test.describe('оплата из окна брони', () => {
       currencies.push(route.request().postDataJSON().currency);
       return route.fulfill({ status: 201, json: booking('awaiting_payment', CHECKOUT) });
     });
-    await openDialog(page, 'launch');
+    await openPayment(page, 'launch');
 
     await expect(page.locator('#pay')).toContainText('К оплате: 500 € (50 000 ₽)');
-    await expect(page.locator('#book [data-pay-in]')).toHaveText(['Российской картой — 50 000 ₽ →', 'Зарубежной картой — 500 € →']);
+    await expect(page.locator('#pay-form [data-pay-in]')).toHaveText(['Российской картой — 50 000 ₽ →', 'Зарубежной картой — 500 € →']);
     await fillForm(page);
     await agree(page);
     await payIn(page, 'RUB').click();
@@ -71,19 +70,19 @@ test.describe('оплата из окна брони', () => {
   });
 
   test('Enter в поле не выбирает за человека, какой картой платить', async ({ page }) => {
-    await openDialog(page);
+    await openPayment(page);
     await fillForm(page);
     await agree(page);
     const sent = requested(page, '**/api/bookings');
 
-    await page.getByLabel('Почта или Telegram').press('Enter');
+    await payField(page, 'Почта или Telegram').press('Enter');
 
     expect(await sent).toBe(false);
-    await expect(page.locator('#book')).toHaveAttribute('open');
+    await expect(page).toHaveURL('/pay/?format=start');
   });
 
   test('почта без домена для платёжного сервиса не годится', async ({ page }) => {
-    await openDialog(page);
+    await openPayment(page);
     // A browser takes it as an email; the API and the card provider do not.
     await fillForm(page, 'test@example.com', 'buyer@example');
     await agree(page);
@@ -96,7 +95,7 @@ test.describe('оплата из окна брони', () => {
   });
 
   test('без почты для платёжного сервиса анкета не уходит', async ({ page }) => {
-    await openDialog(page);
+    await openPayment(page);
     await fillForm(page, 'test@example.com', null);
     await agree(page);
     const sent = requested(page, '**/api/bookings');
@@ -109,7 +108,7 @@ test.describe('оплата из окна брони', () => {
   });
 
   test('без просьбы начать работу сразу анкета не уходит', async ({ page }) => {
-    await openDialog(page);
+    await openPayment(page);
     await fillForm(page);
     await page.locator('#consent').check();
 
@@ -117,11 +116,11 @@ test.describe('оплата из окна брони', () => {
 
     // The refund terms keep the cost of work done only if the customer asked to start at once.
     await expect(page.locator('#start-now:invalid')).toHaveCount(1);
-    await expect(page.locator('#book')).toHaveAttribute('open');
+    await expect(page).toHaveURL('/pay/?format=start');
   });
 
   test('без согласия с офертой анкета не уходит', async ({ page }) => {
-    await openDialog(page);
+    await openPayment(page);
     await fillForm(page);
     await page.locator('#start-now').check();
 
@@ -129,13 +128,13 @@ test.describe('оплата из окна брони', () => {
 
     // The browser stops the submission on the unticked box, before any request.
     await expect(page.locator('#consent:invalid')).toHaveCount(1);
-    await expect(page.locator('#book')).toHaveAttribute('open');
+    await expect(page).toHaveURL('/pay/?format=start');
   });
 
   test('ловушка для ботов людям не видна и клавиатурой до неё не дойти', async ({ page }) => {
-    await openDialog(page);
-    await expect(page.locator('input[name="leave_empty"]')).not.toBeInViewport();
-    await page.locator('#format').focus();
+    await openPayment(page);
+    await expect(page.locator('#pay-form [name="leave_empty"]')).not.toBeInViewport();
+    await page.locator('#pay-format').focus();
 
     const reached: string[] = [];
     for (let step = 0; step < 12; step++) {
@@ -143,55 +142,75 @@ test.describe('оплата из окна брони', () => {
       reached.push(await page.evaluate(() => document.activeElement?.getAttribute('name') ?? ''));
     }
 
-    expect(reached).toContain('links');
+    expect(reached).toContain('email');
     expect(reached).not.toContain('leave_empty');
   });
 
   test('имя из одних пробелов браузер не пропускает', async ({ page }) => {
-    await openDialog(page);
+    await openPayment(page);
     await fillForm(page);
-    await page.getByLabel('Как вас зовут').fill('   ');
+    await payField(page, 'Как вас зовут').fill('   ');
     await agree(page);
 
     await payIn(page).click();
 
     // The API trims spaces and would refuse an empty name with a message about the whole form.
-    await expect(page.locator('input[name="name"]:invalid')).toHaveCount(1);
+    await expect(page.locator('#pay-form [name="name"]:invalid')).toHaveCount(1);
   });
 
-  test('пока ждём API, анкету не поправить; закрытое окно запрос отменяет', async ({ page }) => {
-    let release = () => {};
-    await page.route('**/api/bookings', async (route) => {
-      await new Promise<void>((resolve) => (release = resolve));
-      await route.fulfill({ status: 201, json: booking('awaiting_payment', CHECKOUT) }).catch(() => {});
-    });
-    await openDialog(page);
+  test('пока ждём API, анкету не поправить', async ({ page }) => {
+    await page.route('**/api/bookings', () => new Promise<void>(() => {}));
+    await openPayment(page);
     await fillForm(page);
     await agree(page);
+
     await payIn(page).click();
+
+    // An edit now would leave the page showing one thing and the booking holding another.
     await expect(payIn(page)).toHaveText('Открываем оплату…');
-    await expect(page.getByLabel('Почта или Telegram')).toBeDisabled();
-    // Well before the request's own 20 s timeout, which would drop it too.
-    const cancelled = page.waitForEvent('requestfailed', {
-      predicate: (request) => request.url().endsWith('/api/bookings'),
-      timeout: 5000,
-    });
-
-    await page.keyboard.press('Escape');
-
-    // The browser drops the request: there is no answer left to lead anywhere.
-    await cancelled;
-    release();
-    // The attribute, not visibility: everything in a closed dialog is invisible.
-    await expect(page.locator('#book-error')).toHaveAttribute('hidden');
-    await expect(page.getByLabel('Почта или Telegram')).toBeEnabled();
-    await expect(payIn(page)).toHaveText('Зарубежной картой — 200 € →');
+    await expect(payField(page, 'Почта или Telegram')).toBeDisabled();
   });
+
+  test('на телефоне страницу оплаты не закрывает кнопка «начнём проект»', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/');
+    await expect(page.locator('.mbar')).toBeVisible();
+
+    await openPayment(page);
+
+    await expect(page.locator('.mbar')).toHaveCount(0);
+  });
+
+  // The link names what was agreed on; one that names nothing known opens the first stage.
+  for (const [address, format] of [['/pay/?format=launch', 'launch'], ['/pay/', 'start'], ['/pay/?format=teardown', 'start']]) {
+    test(`ссылка ${address} открывает оплату формата ${format}`, async ({ page }) => {
+      await page.goto(address);
+
+      await expect(page.locator('#pay-format')).toHaveValue(format);
+    });
+  }
+
+  // Packages are paid for as the technical start that opens them; launch preparation has its own price.
+  // A card of a Russian bank pays in roubles, any other in euros.
+  const charges: Array<[string, string, string, string]> = [
+    ['start', '20 000 ₽', '200 €', 'К оплате: 200 € (20 000 ₽) — репозиторий под вашу задачу через 5 рабочих дней после оплаты.'],
+    ['launch', '50 000 ₽', '500 €', 'К оплате: 500 € (50 000 ₽) — исправления пулл-реквестами в вашем репозитории.'],
+    ['foundation', '20 000 ₽', '200 €', 'К оплате сейчас: 200 € (20 000 ₽) — технический старт, первый этап. Сумма засчитается в «Фундамент», если вы его закажете.'],
+    ['subscription', '20 000 ₽', '200 €', 'К оплате сейчас: 200 € (20 000 ₽) — технический старт, первый этап. Сумма засчитается в первый месяц разработки по подписке, если вы её закажете.'],
+  ];
+  for (const [format, roubles, euros, text] of charges) {
+    test(`формат ${format}: к оплате ${euros} (${roubles}) и за что`, async ({ page }) => {
+      await openPayment(page, format);
+
+      await expect(page.locator('#pay')).toContainText(text);
+      await expect(page.locator('#pay-form [data-pay-in]')).toHaveText([`Российской картой — ${roubles} →`, `Зарубежной картой — ${euros} →`]);
+    });
+  }
 
   test('API молчит: через 20 секунд понятное сообщение', async ({ page }) => {
     await page.clock.install();
     await page.route('**/api/bookings', () => new Promise<void>(() => {}));
-    await openDialog(page);
+    await openPayment(page);
     await fillForm(page);
     await agree(page);
     await payIn(page).click();
@@ -199,7 +218,7 @@ test.describe('оплата из окна брони', () => {
 
     await page.clock.runFor(20_000);
 
-    await expect(page.locator('#book-error')).toHaveText(/Сервер долго не отвечает/);
+    await expect(page.locator('#pay-error')).toHaveText(/Сервер долго не отвечает/);
     await expect(payIn(page)).toBeEnabled();
   });
 
@@ -212,12 +231,12 @@ test.describe('оплата из окна брони', () => {
         ? route.fulfill({ status: 502, json: { detail: 'payment_provider_unavailable' } })
         : route.fulfill({ status: 201, json: booking('awaiting_payment', CHECKOUT) });
     });
-    await openDialog(page);
+    await openPayment(page);
     await fillForm(page);
     await agree(page);
 
     await payIn(page).click();
-    await expect(page.locator('#book-error')).toHaveText(/Платёжный сервис сейчас не отвечает/);
+    await expect(page.locator('#pay-error')).toHaveText(/Платёжный сервис сейчас не отвечает/);
     await expect(payIn(page)).toBeEnabled();
     await expect(payIn(page)).toHaveText('Зарубежной картой — 200 € →');
 
@@ -231,13 +250,13 @@ test.describe('оплата из окна брони', () => {
     await page.route('**/api/bookings', (route) =>
       route.fulfill({ status: 429, contentType: 'text/html', body: '<html>Rate exceeded.</html>' }),
     );
-    await openDialog(page);
+    await openPayment(page);
     await fillForm(page);
     await agree(page);
 
     await payIn(page).click();
 
-    await expect(page.locator('#book-error')).toHaveText(/Сейчас слишком много запросов/);
+    await expect(page.locator('#pay-error')).toHaveText(/Сейчас слишком много запросов/);
     await expect(payIn(page)).toBeEnabled();
   });
 
@@ -247,13 +266,13 @@ test.describe('оплата из окна брони', () => {
       keys.push(route.request().headers()['idempotency-key']);
       return route.fulfill({ status: 502, json: { detail: 'payment_provider_unavailable' } });
     });
-    await openDialog(page);
+    await openPayment(page);
     await fillForm(page, 'tpyo@example.com');
     await agree(page);
     await payIn(page).click();
-    await expect(page.locator('#book-error')).toBeVisible();
+    await expect(page.locator('#pay-error')).toBeVisible();
 
-    await page.getByLabel('Почта или Telegram').fill('typo@example.com');
+    await payField(page, 'Почта или Telegram').fill('typo@example.com');
     await payIn(page).click();
 
     await expect.poll(() => keys.length).toBe(2);
@@ -277,21 +296,21 @@ test.describe('оплата из окна брони', () => {
   for (const [why, reply, message] of failures) {
     test(`${why}: понятное сообщение, анкета остаётся`, async ({ page }) => {
       await page.route('**/api/bookings', reply);
-      await openDialog(page);
+      await openPayment(page);
       await fillForm(page);
       await agree(page);
 
       await payIn(page).click();
 
-      await expect(page.locator('#book-error')).toHaveText(message);
-      await expect(page.getByLabel('Почта или Telegram')).toHaveValue('test@example.com');
+      await expect(page.locator('#pay-error')).toHaveText(message);
+      await expect(payField(page, 'Почта или Telegram')).toHaveValue('test@example.com');
     });
   }
 
   test('повтор уже оплаченной анкеты ведёт на страницу брони', async ({ page }) => {
     await page.route('**/api/bookings', (route) => route.fulfill({ status: 201, json: booking('paid') }));
     await statusSequence(page, [answer('paid')]);
-    await openDialog(page);
+    await openPayment(page);
     await fillForm(page);
     await agree(page);
 
@@ -506,23 +525,22 @@ test.describe('страница брони', () => {
 test.describe('бронь в лари: перевод на счёт', () => {
   const awaiting = (route: Route) => route.fulfill({ json: byTransfer('awaiting_payment') });
 
-  test('окно не спрашивает почту, бронирует и ведёт к реквизитам', async ({ page }) => {
+  test('страница не спрашивает почту, бронирует и ведёт к реквизитам', async ({ page }) => {
     const requests: unknown[] = [];
     await page.route('**/api/bookings', (route) => {
       requests.push(route.request().postDataJSON());
       return route.fulfill({ status: 201, json: byTransfer('awaiting_payment') });
     });
     await statusSequence(page, [awaiting]);
-    await page.goto('/ka/');
-    await page.locator('main [data-book="start"]').first().click();
+    await page.goto('/ka/pay/');
     // The card provider is the one who needs an email; a transfer goes without.
     await expect(page.locator('#email')).toHaveCount(0);
-    await page.locator('#book [name="name"]').fill('Test');
-    await page.locator('#book [name="contact"]').fill('test@example.com');
+    await page.locator('#pay-form [name="name"]').fill('Test');
+    await page.locator('#pay-form [name="contact"]').fill('test@example.com');
     await agree(page);
-    await expect(page.locator('#book [data-pay-in]')).toHaveText(['დაჯავშნა — 600 ₾ →']);
+    await expect(page.locator('#pay-form [data-pay-in]')).toHaveText(['დაჯავშნა — 600 ₾ →']);
 
-    await page.locator('#book [data-pay-in]').click();
+    await page.locator('#pay-form [data-pay-in]').click();
 
     await expect(page).toHaveURL(`/ka/booking/?id=${ID}`);
     expect(requests).toMatchObject([{ language: 'ka', currency: 'GEL', email: null }]);

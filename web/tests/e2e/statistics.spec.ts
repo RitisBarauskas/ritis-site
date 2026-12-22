@@ -5,7 +5,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { gunzipSync } from 'node:zlib';
 import type { Page } from '@playwright/test';
-import { agree, answer, booking, CHECKOUT, fakeCheckout, fillForm, ID, payIn, statusSequence } from './booking-mocks';
+import { agree, answer, booking, CHECKOUT, fakeCheckout, fillForm, fillMeeting, ID, openMeeting, openPayment, payIn, statusSequence } from './booking-mocks';
 import { expect, test as base } from './fixtures';
 
 const SITE = 'https://ritis.dev';
@@ -133,16 +133,41 @@ test('уход по ссылке посчитан: куда и из какого
 test('брошенная анкета: известно последнее поле, но не то, что в нём написано', async ({ page, counter }) => {
   await page.goto(`${SITE}/`);
   await page.locator('#help [data-book="launch"]').click();
-  await page.getByLabel('Как вас зовут').fill('Секретное Имя');
-  await page.getByLabel('Почта или Telegram').fill('secret@example.com');
-  await page.locator('#book [data-close]').click();
+  await page.locator('#book').getByLabel('Как вас зовут').fill('Секретное Имя');
+  await page.locator('#book').getByLabel('Почта или Telegram').fill('secret@example.com');
+  await page.locator('#book .close').click();
 
   expect(await counter.one('booking_opened')).toMatchObject({ format: 'launch', part: 'help' });
   expect(await counter.one('booking_left')).toMatchObject({ format: 'launch', last_field: 'contact' });
   expect(counter.raw).not.toMatch(/Секретное|secret/);
 });
 
-test('сбой и уход на оплату посчитаны, уход на оплату не считается брошенной анкетой', async ({ page, counter }) => {
+test('заявка на встречу посчитана: сбой, потом успех, и закрытое после неё окно не брошено', async ({ page, counter }) => {
+  let calls = 0;
+  await page.route('**/api/meetings', (route) =>
+    ++calls === 1 ? route.fulfill({ status: 502, json: { detail: 'owner_not_reached' } }) : route.fulfill({ status: 204 }),
+  );
+  await openMeeting(page, 'launch', SITE);
+  await fillMeeting(page);
+  await page.locator('#book-send').click();
+  await expect(page.locator('#book-failed')).toBeVisible();
+  await page.locator('#book-send').click();
+  await expect(page.locator('#book-done')).toBeVisible();
+  await page.locator('#book .close').click();
+  // Looked at once more: the answer is there, and nothing is begun or given up again.
+  await page.locator('main [data-book="launch"]').first().click();
+  await page.locator('#book .close').click();
+  await leave(page);
+
+  expect(await counter.one('booking_failed')).toMatchObject({ reason: 'owner_away' });
+  expect(await counter.one('booking_sent')).toMatchObject({ format: 'launch' });
+  await counter.one('$pageleave');
+  expect(counter.of('booking_opened')).toHaveLength(1);
+  expect(counter.of('booking_left')).toEqual([]);
+  expect(counter.raw).not.toMatch(/Анна|@anna/);
+});
+
+test('сбой оплаты и уход на неё посчитаны', async ({ page, counter }) => {
   let calls = 0;
   await fakeCheckout(page);
   await page.route('**/api/bookings', (route) =>
@@ -150,20 +175,16 @@ test('сбой и уход на оплату посчитаны, уход на �
       ? route.fulfill({ status: 502, json: { detail: 'payment_provider_unavailable' } })
       : route.fulfill({ status: 201, json: booking('awaiting_payment', CHECKOUT) }),
   );
-  await page.goto(`${SITE}/`);
-  await page.locator('main [data-book="start"]').first().click();
+  await openPayment(page, 'start', SITE);
   await fillForm(page);
   await agree(page);
   await payIn(page).click();
-  await expect(page.locator('#book-error')).toBeVisible();
+  await expect(page.locator('#pay-error')).toBeVisible();
   await payIn(page).click();
   await expect(page).toHaveURL(CHECKOUT);
 
-  expect(await counter.one('booking_failed')).toMatchObject({ reason: 'provider_down' });
+  expect(await counter.one('payment_failed')).toMatchObject({ reason: 'provider_down' });
   expect(await counter.one('checkout_opened')).toMatchObject({ format: 'start', currency: 'EUR' });
-  expect(counter.of('booking_sent')).toHaveLength(2);
-  await counter.one('$pageleave');
-  expect(counter.of('booking_left')).toEqual([]);
   expect(counter.raw).not.toMatch(/test@example|buyer@example/);
 });
 
@@ -220,21 +241,26 @@ test('вне ritis.dev никто не считается, и библиотек
   expect(scripts.filter((url) => url.includes('statistics-sender'))).toEqual([]);
 });
 
-test('блокировщик не пустил статистику: бронь работает', async ({ page, counter }) => {
+test('блокировщик не пустил статистику: встреча и оплата работают', async ({ page, counter }) => {
   await fakeCheckout(page);
+  await page.route('**/api/meetings', (route) => route.fulfill({ status: 204 }));
   await page.route('**/api/bookings', (route) => route.fulfill({ status: 201, json: booking('awaiting_payment', CHECKOUT) }));
   let blocked = 0;
   await page.context().route('**/_astro/statistics*', (route) => {
     blocked += 1;
     return route.abort();
   });
-  await page.goto(`${SITE}/`);
-  await page.locator('main [data-book="start"]').first().click();
+  await openMeeting(page, 'undecided', SITE);
+  await fillMeeting(page);
+  await page.locator('#book-send').click();
+  await expect(page.locator('#book-done')).toBeVisible();
+
+  await openPayment(page, 'start', SITE);
   await fillForm(page);
   await agree(page);
   await payIn(page).click();
   await expect(page).toHaveURL(CHECKOUT);
-  expect(blocked).toBeGreaterThan(0);
+  expect(blocked).toBeGreaterThan(1);
   expect(counter.events).toEqual([]);
 });
 

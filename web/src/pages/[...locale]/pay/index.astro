@@ -1,0 +1,28 @@
+---
+// Where the owner sends a customer once they agreed at the meeting. No page of the site leads here.
+import PaymentForm from '../../../components/PaymentForm.astro';
+import { contentIn } from '../../../i18n/content';
+import { localeOfUrl, localePaths } from '../../../i18n/locales';
+import Base from '../../../layouts/Base.astro';
+
+export const getStaticPaths = localePaths;
+const { payment: t } = contentIn(localeOfUrl(Astro.url));
+---
+<Base title={t.title} description={t.lead} unlisted>
+  <section class="block">
+    <div class="wrap">
+      <div class="paying">
+        <h1>{t.heading}</h1>
+        <p class="lead">{t.lead}</p>
+        <PaymentForm />
+      </div>
+    </div>
+  </section>
+</Base>
+
+<style>
+.paying{max-width:640px;padding-block:clamp(40px,6vw,88px) 0}
+h1{font-size:clamp(44px,5vw,76px)}
+:lang(ka) h1{font-size:clamp(32px,3.5vw,52px)}
+.lead{margin:18px 0 30px}
+</style>

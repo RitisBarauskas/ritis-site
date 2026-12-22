@@ -1,4 +1,4 @@
-// What happens on a page, for whoever counts it. The booking dialog tells of its steps here and
+// What happens on a page, for whoever counts it. The forms tell of their steps here and
 // knows nothing of the statistics: blockers of ads stop scripts by names like that one, and a
 // script that imports a blocked one does not run either.
 /** Everything the site counts: the event and what is said of it. Nothing a visitor types. */
@@ -9,11 +9,14 @@ export interface Told {
   section_read: { part: string; seconds: number };
   link_followed: { to: string; part: string };
   booking_opened: { format: string; part: string };
-  /** The dialog closed with no payment begun; `last_field` is the name of the last one touched. */
+  /** The dialog closed with nothing sent; `last_field` is the name of the last one touched. */
   booking_left: { format: string; last_field: string };
-  booking_sent: { format: string; currency: string };
-  checkout_opened: { format: string; currency: string };
+  /** The owner has the request for a meeting. */
+  booking_sent: { format: string };
   booking_failed: { reason: string };
+  /** The payment page (/pay/), whose link the owner sends after the meeting. */
+  checkout_opened: { format: string; currency: string };
+  payment_failed: { reason: string };
   booking_shown: { status: string };
 }
 

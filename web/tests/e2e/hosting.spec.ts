@@ -24,6 +24,7 @@ function pagePaths(): string[] {
 /** Every route of the API (api/src/ritis_api/http), as Hosting forwards it. */
 const API_PATHS = [
   '/api/health',
+  '/api/meetings',
   '/api/bookings',
   '/api/bookings/AbC123',
   '/api/payments/lava/notice',

@@ -17,6 +17,8 @@ from ritis_api.http.errors import install_error_handlers
 from ritis_api.http.internal import internal_router
 from ritis_api.http.lava import lava_router
 from ritis_api.http.limits import BodyLimit
+from ritis_api.http.meetings import meetings_router
+from ritis_api.ports.notifications import MeetingInbox
 
 Lifespan = Callable[[FastAPI], AbstractAsyncContextManager[None]]
 
@@ -30,6 +32,7 @@ def create_app(
     lava_notices: LavaNotices,
     sweep: Sweep,
     record_transfer: RecordTransfer,
+    meeting_inbox: MeetingInbox,
     site_url: str,
     sweep_token: str | None = None,
     owner_token: str | None = None,
@@ -60,6 +63,7 @@ def create_app(
     def health() -> dict[str, str]:
         return {"status": "ok"}
 
+    app.include_router(meetings_router(meeting_inbox))
     app.include_router(bookings_router(open_booking, confirm_payment))
     app.include_router(lava_router(lava_notices, confirm_payment, site_url))
     app.include_router(

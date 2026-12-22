@@ -1,0 +1,10 @@
+/* The two forms of the site: the meeting dialog and the payment page. */
+.form-fields{border:0;margin:0;padding:0;min-width:0;display:grid;gap:16px}
+.form-fields p{margin:0}
+.form-fields label{font-size:17px;font-weight:700;display:grid;gap:5px}
+.form-fields label.consent{display:flex;gap:10px;align-items:flex-start;font-weight:400;font-size:16px;line-height:1.4}
+.form-fields label.consent input{width:18px;height:18px;margin-top:2px;flex:none;accent-color:var(--ink)}
+/* For bots (the honeypot): out of people's sight. */
+.form-fields .hp{position:absolute;left:-10000px;width:1px;height:1px;overflow:hidden}
+.form-error{border-inline-start:5px solid currentColor;padding-inline-start:14px;font-size:17px;color:var(--danger)}
+.form-note{font-size:15.5px;line-height:1.45;color:var(--muted)}

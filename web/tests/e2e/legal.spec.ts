@@ -3,13 +3,13 @@ import { LOCALES } from '../../src/i18n/locales';
 import { expect, test } from './fixtures';
 
 // The offer as a customer accepts it, in each language: its page (with the refund terms and
-// prices) and the two checkboxes of the booking dialog. Changing any of it makes a new revision
+// prices) and the two checkboxes of the payment page. Changing any of it makes a new revision
 // of the offer: set offer_revision in shared/catalog.json to the publication date, then update
 // the hash of every language whose text changed.
 const OFFER_TEXT_SHA256: Record<string, string> = {
-  ru: '6186e4098c49587bbd9a1d4b9633934153020dabddebbdbd1aa71edff00181f1',
-  ka: '47b737ecbe2c7ca24a59115df06f827db89d53696ddcdb1a31320b18e6634ede',
-  en: '75550e8c3c2b53757acf08b97483a3f8550509ab3d750a0b2123cc4587e9460b',
+  ru: '6e2c1005e15bb0031c7506c9541d41d704f4566bf0eb711bd3c3862a22726c77',
+  ka: 'af79b78f79b09dafe620ad8eecbfd70cde50c11f1de5b62194d7f7eaa849d2a3',
+  en: '87fd4b4d27c40977cfaba65faa4013c38706f6b30a660795f8e5aa1fb177579b',
 };
 
 const NBSP = String.fromCharCode(0xa0);
@@ -86,11 +86,10 @@ for (const locale of Object.keys(SITES)) {
       });
     }
 
-    test('согласие в окне брони ведёт на оферту, политику и условия возврата этого языка', async ({ page }) => {
-      await page.goto(home);
-      await page.locator('main [data-book="start"]').first().click();
+    test('согласие на странице оплаты ведёт на оферту, политику и условия возврата этого языка', async ({ page }) => {
+      await page.goto(`${home}pay/`);
 
-      const links = await page.locator('#book label.consent a').evaluateAll((all) => all.map((a) => a.getAttribute('href')));
+      const links = await page.locator('#pay-form label.consent a').evaluateAll((all) => all.map((a) => a.getAttribute('href')));
 
       expect(links).toEqual([offerOf(locale), pages[2][1], refundOf(locale)]);
     });
@@ -108,9 +107,9 @@ for (const locale of Object.keys(SITES)) {
       const text = (s: string | null) => (s ?? '').replace(/\s+/g, ' ').trim();
       await page.goto(offerOf(locale));
       const offer = text(await page.locator('main').textContent());
-      await page.goto(home);
+      await page.goto(`${home}pay/`);
       // The two boxes the customer ticks are part of the offer.
-      const checkboxes = (await page.locator('#book label.consent').allTextContents()).map(text);
+      const checkboxes = (await page.locator('#pay-form label.consent').allTextContents()).map(text);
 
       const hash = createHash('sha256').update([offer, ...checkboxes].join('\n')).digest('hex');
 

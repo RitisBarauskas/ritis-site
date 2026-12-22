@@ -183,7 +183,7 @@ test.describe('страница', () => {
   test('обещает только те способы оплаты, что подключены', async ({ page }) => {
     await page.goto('/');
 
-    await expect(page.locator('#help .payment')).toHaveText(/^Картой российского банка платите в рублях, зарубежной в евро\./);
+    await expect(page.locator('#help .payment')).toHaveText(/^Оплата после встречи, по ссылке, которую я пришлю: картой российского банка в рублях, зарубежной в евро\./);
     // Lava's checkout pays by card unless asked for another method, and the site asks for none;
     // card brands are not named either, as Lava does not list them.
     const text = await page.locator('body').textContent();
@@ -191,8 +191,8 @@ test.describe('страница', () => {
   });
 
   for (const [home, method] of [
-    ['/en/', /^Payment in euros by bank card\./],
-    ['/ka/', /^გადახდა ლარში, საბანკო გადარიცხვით/],
+    ['/en/', /^You pay after the meeting, by a link I send you: in euros, by bank card\./],
+    ['/ka/', /^გადახდა შეხვედრის შემდეგ, ბმულით, რომელსაც გამოგიგზავნით: ლარში, საბანკო გადარიცხვით/],
   ] as const) {
     test(`${home}: способы оплаты этого языка`, async ({ page }) => {
       await page.goto(home);
@@ -480,8 +480,9 @@ test.describe('демо «Как я работаю с ИИ»', () => {
   });
 });
 
-test.describe('окно брони', () => {
+test.describe('окно встречи', () => {
   const triggers: Array<[string, string]> = [
+    ['undecided', 'Пока не знаю'],
     ['start', 'Технический старт'],
     ['foundation', 'Фундамент: от идеи до репозитория'],
     ['launch', 'Подготовка к запуску'],
@@ -495,25 +496,6 @@ test.describe('окно брони', () => {
       await page.locator(`main [data-book="${format}"]`).first().click();
 
       await expect(page.locator('#format')).toHaveValue(format);
-    });
-  }
-
-  // Packages are booked as the technical start that opens them; launch preparation has its own price.
-  // A card of a Russian bank pays in roubles, any other in euros.
-  const charges: Array<[string, string, string, string]> = [
-    ['start', '20 000 ₽', '200 €', 'К оплате: 200 € (20 000 ₽) — созвон по задаче, а через 5 рабочих дней после него — репозиторий под неё.'],
-    ['launch', '50 000 ₽', '500 €', 'К оплате: 500 € (50 000 ₽) — исправления пулл-реквестами в вашем репозитории.'],
-    ['foundation', '20 000 ₽', '200 €', 'К оплате сейчас: 200 € (20 000 ₽) — технический старт, первый этап. Сумма засчитается в «Фундамент», если вы его закажете.'],
-    ['subscription', '20 000 ₽', '200 €', 'К оплате сейчас: 200 € (20 000 ₽) — технический старт, первый этап. Сумма засчитается в первый месяц разработки по подписке, если вы её закажете.'],
-  ];
-  for (const [format, roubles, euros, text] of charges) {
-    test(`формат ${format}: к оплате ${euros} (${roubles}) и за что`, async ({ page }) => {
-      await page.goto('/');
-
-      await page.locator(`main [data-book="${format}"]`).first().click();
-
-      await expect(page.locator('#pay')).toContainText(text);
-      await expect(page.locator('#book [data-pay-in]')).toHaveText([`Российской картой — ${roubles} →`, `Зарубежной картой — ${euros} →`]);
     });
   }
 
@@ -533,25 +515,28 @@ test.describe('окно брони', () => {
     await page.locator('main [data-book="foundation"]').first().click();
     release();
 
-    await expect(page.locator('#pay')).toContainText('Сумма засчитается в «Фундамент»');
     await expect(page.locator('#format')).toHaveValue('foundation');
     await expect(page).toHaveURL('/');
   });
 
   for (const [locale, home] of Object.entries(HOMES)) {
-    test(`[${locale}] на ширине 390 содержимое окна не вылезает за его края`, async ({ page }) => {
-      await page.setViewportSize({ width: 390, height: 844 });
-      await page.goto(home);
-      await page.locator('main [data-book="foundation"]').first().click();
+    for (const [what, path, inside] of [['окна встречи', home, '#book .dlg-body *'], ['страницы оплаты', `${home}pay/`, '.paying *']]) {
+      test(`[${locale}] на ширине 390 содержимое ${what} не вылезает за его края`, async ({ page }) => {
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.goto(path);
+        if (path === home) await page.locator('main [data-book="foundation"]').first().click();
 
-      // The honeypot is squeezed to 1px on purpose.
-      const overflowing = await page.locator('#book .dlg-body *').evaluateAll((all) =>
-        all
-          .filter((el) => !el.closest('.hp') && el.scrollWidth > el.clientWidth + 1)
-          .map((el) => el.outerHTML.slice(0, 80)));
+        // The honeypot is squeezed to 1px on purpose. An inline element has no width of its own.
+        const all = page.locator(inside);
+        expect(await all.count()).toBeGreaterThan(10);
+        const overflowing = await all.evaluateAll((elements) =>
+          elements
+            .filter((el) => !el.closest('.hp') && getComputedStyle(el).display !== 'inline' && el.scrollWidth > el.clientWidth + 1)
+            .map((el) => el.outerHTML.slice(0, 80)));
 
-      expect(overflowing).toEqual([]);
-    });
+        expect(overflowing).toEqual([]);
+      });
+    }
   }
 
   test('клик по затемнению вокруг окна закрывает его', async ({ page }) => {

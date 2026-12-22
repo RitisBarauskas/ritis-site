@@ -1,6 +1,7 @@
 // What the browser scripts say, in each language. Kept apart from the page content so that a
 // script bundles a few lines per language, not the whole site. The page's <html lang> picks one.
-import type { BookingStatus, Failure } from '../scripts/booking-api';
+import type { Failure } from '../scripts/api';
+import type { BookingStatus } from '../scripts/booking-api';
 import type { PaidFormat } from '../site.config';
 import { DEFAULT_LOCALE, isLocale, type Locale } from './locales';
 
@@ -15,14 +16,16 @@ export interface ClientText {
   payButton: (price: string) => string;
   /**
    * Where the language takes more than one currency: a button for each kind of card, in this
-   * order. The dialog refuses to build unless they are empty for a language sold in one currency
+   * order. The payment form refuses to build unless they are empty for a language sold in one currency
    * or name exactly the currencies the catalog takes. The language's other payment texts (offers,
-   * FAQ, dialog note) name the same cards: change them together.
+   * FAQ, payment note) name the same cards: change them together.
    */
   cards: { currency: string; button: (price: string) => string }[];
   /** A booking paid by bank transfer: booked now, paid from the details on its page. */
   transferButton: (price: string) => string;
   opening: string;
+  /** The request for a meeting is on its way. */
+  sending: string;
   failures: Record<Failure, string>;
   screens: Record<BookingStatus, Screen>;
   /** Awaiting payment, yet the API offers to pay again: the last checkout could not be opened. */
@@ -41,7 +44,7 @@ export interface ClientText {
 
 const ru: ClientText = {
   pay: {
-    start: { label: 'К оплате', text: ' — созвон по задаче, а через 5 рабочих дней после него — репозиторий под неё.' },
+    start: { label: 'К оплате', text: ' — репозиторий под вашу задачу через 5 рабочих дней после оплаты.' },
     launch: { label: 'К оплате', text: ' — исправления пулл-реквестами в вашем репозитории. Если проекту нужно больше, до начала работ предложу другой формат или верну деньги.' },
     foundation: { label: 'К оплате сейчас', text: ' — технический старт, первый этап. Сумма засчитается в «Фундамент», если вы его закажете.' },
     subscription: { label: 'К оплате сейчас', text: ' — технический старт, первый этап. Сумма засчитается в первый месяц разработки по подписке, если вы её закажете.' },
@@ -53,11 +56,13 @@ const ru: ClientText = {
   ],
   transferButton: (price) => `Забронировать — ${price} →`,
   opening: 'Открываем оплату…',
+  sending: 'Отправляем…',
   failures: {
     invalid: 'Проверьте анкету: какое-то поле заполнено не так.',
     not_found: 'Бронь не найдена. Проверьте ссылку или оформите бронь заново.',
     conflict: 'Бронь как раз обновляется. Попробуйте ещё раз через пару секунд.',
     provider_down: 'Платёжный сервис сейчас не отвечает. Попробуйте через пару минут.',
+    owner_away: 'Заявка не дошла. Попробуйте ещё раз через пару минут.',
     rate_limited: 'Сейчас слишком много запросов. Попробуйте ещё раз через минуту.',
     timeout: 'Сервер долго не отвечает. Попробуйте ещё раз.',
     network: 'Нет связи с сервером. Проверьте интернет и попробуйте ещё раз.',
@@ -65,7 +70,7 @@ const ru: ClientText = {
   },
   screens: {
     awaiting_payment: { title: 'Проверяем оплату…', text: 'Если вы только что оплатили, статус обновится через несколько секунд.' },
-    paid: { title: 'Оплачено', text: 'Спасибо! В течение рабочего дня напишу по контакту из анкеты, чтобы назначить созвон.' },
+    paid: { title: 'Оплачено', text: 'Спасибо! В течение рабочего дня напишу по контакту из анкеты и начну работу.' },
     declined: { title: 'Оплата не прошла', text: 'Банк отклонил платёж. Можно попробовать ещё раз — другой картой или чуть позже. Повтор платит в той же валюте; карту другого банка выберите, забронировав заново другой кнопкой.' },
     expired: { title: 'Время на оплату истекло', text: 'Ссылка на оплату действует ограниченное время. Можно открыть новую.' },
     needs_review: { title: 'Бронь ждёт проверки', text: 'Я проверю её сам и напишу вам — ничего делать не нужно.' },
@@ -82,7 +87,7 @@ const ru: ClientText = {
 
 const en: ClientText = {
   pay: {
-    start: { label: 'To pay', text: ' — a call about your task, then, within 5 working days of it, a repository for the task.' },
+    start: { label: 'To pay', text: ' — a repository for your task within 5 working days of the payment.' },
     launch: { label: 'To pay', text: ' — fixes as pull requests in your repository. If the project needs more, I will offer another format or return the money before any work starts.' },
     foundation: { label: 'To pay now', text: ' — the technical start, the first stage. It counts towards the Foundation if you order it.' },
     subscription: { label: 'To pay now', text: ' — the technical start, the first stage. It counts towards the first month of the development subscription if you order it.' },
@@ -91,11 +96,13 @@ const en: ClientText = {
   cards: [],
   transferButton: (price) => `Book — ${price} →`,
   opening: 'Opening the payment page…',
+  sending: 'Sending…',
   failures: {
     invalid: 'Please check the form: one of the fields is filled in incorrectly.',
     not_found: 'Booking not found. Check the link or book again.',
     conflict: 'The booking is being updated right now. Try again in a couple of seconds.',
     provider_down: 'The payment service is not responding. Try again in a couple of minutes.',
+    owner_away: 'Your request did not get through. Try again in a couple of minutes.',
     rate_limited: 'Too many requests right now. Please try again in a minute.',
     timeout: 'The server is taking too long to respond. Please try again.',
     network: 'No connection to the server. Check your internet connection and try again.',
@@ -103,7 +110,7 @@ const en: ClientText = {
   },
   screens: {
     awaiting_payment: { title: 'Checking the payment…', text: 'If you have just paid, the status will update in a few seconds.' },
-    paid: { title: 'Paid', text: 'Thank you! Within a working day I will write to the contact from your form to schedule the call.' },
+    paid: { title: 'Paid', text: 'Thank you! Within a working day I will write to the contact from your form and start the work.' },
     declined: { title: 'The payment did not go through', text: 'The bank declined the payment. You can try again — with another card or a little later.' },
     expired: { title: 'The time to pay has run out', text: 'A payment link is valid for a limited time. You can open a new one.' },
     needs_review: { title: 'Your booking is under review', text: 'I will check it myself and write to you — you do not need to do anything.' },
@@ -120,7 +127,7 @@ const en: ClientText = {
 
 const ka: ClientText = {
   pay: {
-    start: { label: 'გადასახდელი', text: ' — ვიდეოზარი თქვენს ამოცანაზე, ხოლო მისგან 5 სამუშაო დღეში — რეპოზიტორია ამ ამოცანისთვის.' },
+    start: { label: 'გადასახდელი', text: ' — რეპოზიტორია თქვენი ამოცანისთვის გადახდიდან 5 სამუშაო დღეში.' },
     launch: { label: 'გადასახდელი', text: ' — შესწორებები pull request-ებით თქვენს რეპოზიტორიაში. თუ პროექტს მეტი სჭირდება, სამუშაოს დაწყებამდე შემოგთავაზებთ სხვა ფორმატს ან დაგიბრუნებთ თანხას.' },
     foundation: { label: 'ახლა გადასახდელი', text: ' — ტექნიკური სტარტი, პირველი ეტაპი. თანხა ჩაითვლება „ფუნდამენტის“ ფასში, თუ მას შეუკვეთავთ.' },
     subscription: { label: 'ახლა გადასახდელი', text: ' — ტექნიკური სტარტი, პირველი ეტაპი. თანხა ჩაითვლება გამოწერით შემუშავების პირველი თვის საფასურში, თუ მას შეუკვეთავთ.' },
@@ -129,11 +136,13 @@ const ka: ClientText = {
   cards: [],
   transferButton: (price) => `დაჯავშნა — ${price} →`,
   opening: 'ჯავშანი იქმნება…',
+  sending: 'იგზავნება…',
   failures: {
     invalid: 'შეამოწმეთ ანკეტა: ერთ-ერთი ველი არასწორადაა შევსებული.',
     not_found: 'ჯავშანი ვერ მოიძებნა. შეამოწმეთ ბმული ან ხელახლა დაჯავშნეთ.',
     conflict: 'ჯავშანი ამ წუთას ახლდება. სცადეთ ხელახლა რამდენიმე წამში.',
     provider_down: 'გადახდის სერვისი ახლა არ პასუხობს. სცადეთ რამდენიმე წუთში.',
+    owner_away: 'განაცხადი ვერ გაიგზავნა. სცადეთ ხელახლა რამდენიმე წუთში.',
     rate_limited: 'ახლა ძალიან ბევრი მოთხოვნაა. სცადეთ ხელახლა ერთ წუთში.',
     timeout: 'სერვერი დიდხანს არ პასუხობს. სცადეთ ხელახლა.',
     network: 'სერვერთან კავშირი არ არის. შეამოწმეთ ინტერნეტი და სცადეთ ხელახლა.',
@@ -141,7 +150,7 @@ const ka: ClientText = {
   },
   screens: {
     awaiting_payment: { title: 'გადახდას ვამოწმებთ…', text: 'თუ ახლახან გადაიხადეთ, სტატუსი რამდენიმე წამში განახლდება.' },
-    paid: { title: 'გადახდილია', text: 'გმადლობთ! ერთი სამუშაო დღის განმავლობაში მოგწერთ ანკეტაში მითითებულ კონტაქტზე, რომ ვიდეოზარი დავნიშნოთ.' },
+    paid: { title: 'გადახდილია', text: 'გმადლობთ! ერთი სამუშაო დღის განმავლობაში მოგწერთ ანკეტაში მითითებულ კონტაქტზე და სამუშაოს დავიწყებ.' },
     declined: { title: 'გადახდა ვერ შესრულდა', text: 'ბანკმა გადახდა უარყო. შეგიძლიათ ხელახლა სცადოთ — სხვა ბარათით ან ცოტა მოგვიანებით.' },
     expired: { title: 'გადახდის დრო ამოიწურა', text: 'გადახდის ბმული შეზღუდული დროით მოქმედებს. შეგიძლიათ ახალი გახსნათ.' },
     needs_review: { title: 'ჯავშანი შემოწმებას ელოდება', text: 'თავად შევამოწმებ და მოგწერთ — თქვენგან არაფერია საჭირო.' },

@@ -33,7 +33,7 @@ const path = withoutLocale(Astro.url.pathname);
         for (const a of document.querySelectorAll('[data-lang-switch]')) a.href = a.pathname + location.search + location.hash;
       </script>
       <button type="button" class="theme" id="theme" aria-label={t.theme}></button>
-      <a href="#book" class="btn btn-primary" data-book="start">{t.cta}</a>
+      <a href="#book" class="btn btn-primary" data-book="undecided">{t.cta}</a>
     </div>
   </div>
 </header>

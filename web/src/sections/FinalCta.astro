@@ -9,7 +9,7 @@ const t = pageContent(Astro.url).final;
     <h2>{t.title}</h2>
     <p set:html={t.textHtml}></p>
     <div class="cta-row">
-      <a href="#book" class="btn btn-primary" data-book="start">{t.cta}</a>
+      <a href="#book" class="btn btn-primary" data-book="undecided">{t.cta}</a>
       <span>{t.write} <a href={`mailto:${links.email}`}>{links.email}</a></span>
     </div>
   </div>

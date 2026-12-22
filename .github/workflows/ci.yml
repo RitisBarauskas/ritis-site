@@ -58,9 +58,13 @@ jobs:
   # fail. A job of its own, since a fresh build per mutant takes minutes; one Node version is
   # enough, as the question is about the tests.
   web-mutations:
-    name: web (tests catch broken rules)
+    name: web (tests catch broken rules, ${{ matrix.shard }})
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ['0/2', '1/2']
     defaults:
       run:
         working-directory: web
@@ -77,7 +81,7 @@ jobs:
 
       - run: npm ci
 
-      - run: npm run mutations
+      - run: npm run mutations -- --shard ${{ matrix.shard }}
 
   api:
     name: api

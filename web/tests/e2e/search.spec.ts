@@ -31,10 +31,10 @@ const builtPages = (): Page[] =>
 
 const link = (html: string, attributes: string) => html.match(new RegExp(`<link ${attributes} href="([^"]+)"`))?.[1];
 
-test('в карте сайта все страницы, кроме страниц брони', () => {
+test('в карте сайта все страницы, кроме страниц брони и оплаты', () => {
   const built = builtPages();
   const unlisted = built.filter((page) => page.unlisted).map((page) => page.address);
-  expect(unlisted.sort()).toEqual([`${SITE}/booking/`, `${SITE}/en/booking/`, `${SITE}/ka/booking/`]);
+  expect(unlisted.sort()).toEqual(['', 'en/', 'ka/'].flatMap((language) => [`${SITE}/${language}booking/`, `${SITE}/${language}pay/`]).sort());
 
   const map = readFileSync(new URL('sitemap.xml', DIST), 'utf8');
   const listed = [...map.matchAll(/<loc>([^<]+)<\/loc>/g)].map(([, address]) => address);

@@ -73,12 +73,12 @@ export const inFlight =
   (route: Route): Promise<void> =>
     route.fulfill({ json: booking('awaiting_payment', mark ? `${CHECKOUT}#${mark}` : CHECKOUT) });
 
-/** The dialog's button that pays in `currency`: on Russian pages, euros by a card of a bank outside Russia. */
-export const payIn = (page: Page, currency = 'EUR') => page.locator(`#book [data-pay-in][value="${currency}"]`);
+/** The payment page's button that pays in `currency`: on Russian pages, euros by a card of a bank outside Russia. */
+export const payIn = (page: Page, currency = 'EUR') => page.locator(`#pay-form [data-pay-in][value="${currency}"]`);
 
-export async function openDialog(page: Page, format = 'start'): Promise<void> {
-  await page.goto('/');
-  await page.locator(`main [data-book="${format}"]`).first().click();
+/** The payment page, by the link the owner sends once the two have agreed. */
+export async function openPayment(page: Page, format = 'start', site = ''): Promise<void> {
+  await page.goto(`${site}/pay/?format=${format}`);
 }
 
 /** Accepts the offer and asks to start at once: a paid booking needs both. */
@@ -87,9 +87,25 @@ export async function agree(page: Page): Promise<void> {
   await page.locator('#start-now').check();
 }
 
+/** A field of the payment form: the meeting dialog, on every page, asks for some of the same. */
+export const payField = (page: Page, label: string) => page.locator('#pay-form').getByLabel(label);
+
 /** The email is for the card provider: a transfer goes without (null). */
 export async function fillForm(page: Page, contact = 'test@example.com', email: string | null = 'buyer@example.com'): Promise<void> {
-  await page.getByLabel('Как вас зовут').fill('Тест');
-  await page.getByLabel('Почта или Telegram').fill(contact);
-  if (email !== null) await page.getByLabel('Почта для платёжного сервиса').fill(email);
+  await payField(page, 'Как вас зовут').fill('Тест');
+  await payField(page, 'Почта или Telegram').fill(contact);
+  if (email !== null) await payField(page, 'Почта для платёжного сервиса').fill(email);
+}
+
+/** The meeting dialog, opened by a button of the main page. */
+export async function openMeeting(page: Page, format = 'undecided', site = ''): Promise<void> {
+  await page.goto(`${site}/`);
+  await page.locator(`main [data-book="${format}"]`).first().click();
+  // A click made before the page's scripts ran is answered a little later.
+  await page.locator('#book').waitFor();
+}
+
+export async function fillMeeting(page: Page): Promise<void> {
+  await page.locator('#book').getByLabel('Как вас зовут').fill('Анна');
+  await page.locator('#book').getByLabel('Почта или Telegram').fill('@anna');
 }

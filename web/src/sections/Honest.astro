@@ -8,7 +8,7 @@ const photoSizes = '(max-width: 860px) 130vw, 88vw';
 const content = pageContent(Astro.url);
 const t = content.honest;
 ---
-<section class="honest" id="honest">
+<section class="honest" id="honest" data-part="honest">
   <div class="say">
     <h2 set:html={t.titleHtml}></h2>
     {t.subs.map((sub) => <p class="sub">{sub}</p>)}

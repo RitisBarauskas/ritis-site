@@ -298,6 +298,7 @@ Don’t discuss style, types or names. If a point is fine, say so. Don’t make 
   },
   legal: {
     revised: (date: string) => `Revised ${date}`,
+    notCounted: 'Do not count my visits',
     merchantName: 'Individual Entrepreneur Ritis Barauskas',
     registry: 'National Agency of Public Registry of Georgia',
     country: 'Georgia',

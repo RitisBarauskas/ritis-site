@@ -9,3 +9,6 @@ export function byId<T extends HTMLElement>(id: string, type: new () => T): T {
 
 export const all = <T extends Element = HTMLElement>(selector: string, root: ParentNode = document): T[] =>
   [...root.querySelectorAll<T>(selector)];
+
+/** The part of the page something stands in, by the name its markup gives. */
+export const partOf = (element: Element): string => element.closest<HTMLElement>('[data-part]')?.dataset.part ?? 'page';

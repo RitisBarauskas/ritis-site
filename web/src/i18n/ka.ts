@@ -301,6 +301,7 @@ const ka: Content = {
   },
   legal: {
     revised: (date: string) => `რედაქცია: ${date}`,
+    notCounted: 'ჩემი ვიზიტები არ დაითვალოს',
     merchantName: 'ინდივიდუალური მეწარმე რიტის ბარაუსკას',
     registry: 'საჯარო რეესტრის ეროვნული სააგენტო',
     country: 'საქართველო',

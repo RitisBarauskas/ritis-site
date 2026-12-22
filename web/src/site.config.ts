@@ -144,6 +144,17 @@ export const links = {
   veritas: 'https://veritas.ritis.dev',
 } as const;
 
+/**
+ * Where visits are counted (scripts/statistics.ts). The key only writes, and is public by nature:
+ * every page that counts shows it.
+ */
+export const posthog = {
+  key: 'phc_uNEuSp7KvFzaRhmxe45Ch7bdW9wjTK87WrEnmR6WC8Vo',
+  host: 'https://eu.i.posthog.com',
+  /** The one address whose visitors are counted. */
+  countedOn: 'ritis.dev',
+} as const;
+
 /** The party to the offer; its name in each language is in the content of that language. */
 export const merchant = {
   nameLatin: 'Individual Entrepreneur Ritis Barauskas',

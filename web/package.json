@@ -18,7 +18,8 @@
     "@fontsource-variable/noto-sans-georgian": "^5.3.0",
     "@fontsource-variable/sofia-sans": "^5.3.1",
     "@fontsource-variable/sofia-sans-extra-condensed": "^5.3.1",
-    "astro": "^7.4.13"
+    "astro": "^7.4.13",
+    "posthog-js": "1.467.3"
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.12",

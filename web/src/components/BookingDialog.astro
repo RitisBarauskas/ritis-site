@@ -68,7 +68,9 @@ if (
   import { clientText, pageLocale, payButtonIn } from '../i18n/client';
   import { localized } from '../i18n/locales';
   import { BookingApi, BookingApiError, type BookingRequest } from '../scripts/booking-api';
-  import { all, byId } from '../scripts/dom';
+  import { BookingTrail } from '../scripts/booking-trail';
+  import { all, byId, partOf } from '../scripts/dom';
+  import { tell } from '../scripts/happened';
   import { bookingPricesIn, paidByTransfer, shownBookingPricesIn, type PaidFormat } from '../site.config';
 
   declare global {
@@ -94,6 +96,7 @@ if (
   const startNow = byId('start-now', HTMLInputElement);
   const errorText = byId('book-error', HTMLParagraphElement);
   const api = new BookingApi();
+  const trail = new BookingTrail(tell);
 
   /**
    * One Idempotency-Key per distinct request: a retry of the same request reuses it (the API
@@ -162,8 +165,10 @@ if (
     fields.disabled = true;
     submit.textContent = text.opening;
     errorText.hidden = true;
+    trail.sent(request.format, request.currency);
     try {
       const booking = await api.create(request, keys.for(request), cancel.signal);
+      if (booking.checkout_url) trail.paying(request.format, request.currency);
       // No open checkout: this request is past paying (repeated after paying, say),
       // and the booking page tells where it stands.
       window.location.assign(booking.checkout_url ?? `${localized(locale, '/booking/')}?id=${encodeURIComponent(booking.id)}`);
@@ -171,12 +176,19 @@ if (
       settle();
       // Cancelled by closing the dialog: the person changed their mind, nothing to report.
       if (cancel.signal.aborted) return;
-      showError(text.failures[BookingApiError.failureOf(error)]);
+      const failure = BookingApiError.failureOf(error);
+      trail.failed(failure);
+      showError(text.failures[failure]);
       submit.focus();
     }
   }
 
   dlg.addEventListener('close', () => pending?.abort());
+  dlg.addEventListener('close', () => trail.left(format.value));
+  window.addEventListener('pagehide', () => trail.left(format.value));
+  form.addEventListener('input', (event) => {
+    if (event.target instanceof Element) trail.touched(event.target.getAttribute('name') ?? 'none');
+  });
   // Back from the checkout restores this page from the back/forward cache as it was left.
   window.addEventListener('pageshow', (event) => {
     if (!event.persisted) return;
@@ -184,21 +196,22 @@ if (
   });
 
   format.addEventListener('change', renderPay);
-  function openFor(booking: string): void {
+  function openFor(booking: string, part: string): void {
     format.value = booking;
     errorText.hidden = true;
     renderPay();
     dlg.showModal();
+    trail.opened(booking, part);
   }
   for (const trigger of all('[data-book]')) {
     trigger.addEventListener('click', (event) => {
       event.preventDefault();
-      openFor(trigger.dataset.book ?? 'start');
+      openFor(trigger.dataset.book ?? 'start', partOf(trigger));
     });
   }
   // A click made before this script ran was kept by the layout (Base.astro): answer it now.
   window.ritisBookingReady = true;
-  if (window.ritisEarlyBooking) openFor(window.ritisEarlyBooking);
+  if (window.ritisEarlyBooking) openFor(window.ritisEarlyBooking, 'page');
   for (const close of all('[data-close]', dlg)) close.addEventListener('click', () => dlg.close());
   dlg.addEventListener('click', (event) => {
     if (event.target === dlg) dlg.close();

@@ -1,0 +1,25 @@
+---
+import { contentIn } from '../i18n/content';
+import { localeOfUrl } from '../i18n/locales';
+
+const t = contentIn(localeOfUrl(Astro.url)).legal;
+---
+<label class="not-counted"><input type="checkbox" id="not-counted" autocomplete="off">{t.notCounted}</label>
+
+<script>
+  import { byId } from '../scripts/dom';
+  import { statistics } from '../scripts/statistics';
+
+  const box = byId('not-counted', HTMLInputElement);
+  box.checked = statistics.refused;
+  box.addEventListener('change', () => {
+    statistics.refused = box.checked;
+    // Where the browser keeps nothing the choice did not take: the box does not say it did.
+    box.checked = statistics.refused;
+  });
+</script>
+
+<style>
+.not-counted{display:flex;gap:10px;align-items:flex-start;margin:0 0 12px;font-size:18px;line-height:1.4;font-weight:700;cursor:pointer}
+.not-counted input{width:20px;height:20px;margin-top:3px;flex:none;accent-color:var(--ink)}
+</style>

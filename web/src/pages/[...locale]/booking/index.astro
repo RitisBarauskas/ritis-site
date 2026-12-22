@@ -39,6 +39,7 @@ const t = contentIn(locale).bookingPage;
   import { BookingApi } from '../../../scripts/booking-api';
   import { BookingStatusPage } from '../../../scripts/booking-page';
   import { byId } from '../../../scripts/dom';
+  import { tell } from '../../../scripts/happened';
   import { formatMoney } from '../../../site.config';
 
   // timeStyle 'long' would name the zone but shows seconds, and timeZoneName does not go with the
@@ -67,6 +68,7 @@ const t = contentIn(locale).bookingPage;
     // In the customer's own time zone, named: a bank statement may show another one.
     (iso) => new Intl.DateTimeFormat(pageLocale(), MOMENT).format(new Date(iso)),
     () => Date.now() + api.clockOffsetMs,
+    (status) => tell('booking_shown', { status }),
   );
   void page.start(new URLSearchParams(window.location.search));
   // Back from the checkout restores this page as it was left, mid-poll and with the button

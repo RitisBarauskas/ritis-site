@@ -6,7 +6,7 @@ import { links } from '../site.config';
 
 const t = pageContent(Astro.url).channel;
 ---
-<section class="channel">
+<section class="channel" data-part="channel">
   <figure>
     <Picture src={channel} alt="" formats={['avif', 'webp']} widths={[390, 685]} sizes="(max-width: 860px) 100vw, 520px" />
     <figcaption>{t.caption}</figcaption>

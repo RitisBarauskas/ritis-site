@@ -9,7 +9,7 @@ const { nav: t, veritas } = contentIn(locale);
 const home = localized(locale, '/');
 const path = withoutLocale(Astro.url.pathname);
 ---
-<header class="nav">
+<header class="nav" data-part="header">
   <div class="wrap nav-in">
     <div class="names">
       <a class="name" href={`${home}#top`}>{t.name}</a>

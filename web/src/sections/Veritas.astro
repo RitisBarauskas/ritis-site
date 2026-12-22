@@ -4,7 +4,7 @@ import { links } from '../site.config';
 
 const t = pageContent(Astro.url).veritas;
 ---
-<section class="veritas" id="veritas">
+<section class="veritas" id="veritas" data-part="veritas">
   <div class="page">
     <div>
       <h2 set:html={t.titleHtml}></h2>

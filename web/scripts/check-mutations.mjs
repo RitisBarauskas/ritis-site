@@ -61,6 +61,11 @@ const BASE = 'src/layouts/Base.astro';
 const ICON = 'src/pages/[icon].ts';
 const OFFERS = 'src/sections/Offers.astro';
 const MODELS = 'src/sections/Models.astro';
+const STATISTICS = 'src/scripts/statistics.ts';
+const SENDER = 'src/scripts/statistics-sender.ts';
+const READING = 'src/scripts/reading.ts';
+const VISIT = 'src/scripts/visit.ts';
+const TRAIL = 'src/scripts/booking-trail.ts';
 
 const MUTATIONS = [
   // The booking dialog.
@@ -119,6 +124,23 @@ const MUTATIONS = [
   M('src/site.config.ts', '(catalog.paid_by_transfer as string[]).includes(catalog.currency[locale]);', 'false;', 'окно не спрашивает почту'),
   M(CLIENT_TEXT, "Сумма засчитается в «Фундамент», если вы его закажете.'", "'", 'формат foundation: к оплате'),
   M(RU, '<a href="${offer}" target="_blank">оферту</a>', '<a href="#" target="_blank">оферту</a>', 'юридические страницы [ru] согласие в окне брони'),
+  // What is told of a visit, and what is not.
+  M(SENDER, "cookieless_mode: 'always',", '', 'открытая страница посчитана'),
+  M(SENDER, 'if (origin !== window.location.origin) return `${origin}/`;', '', 'открытая страница посчитана'),
+  M(SENDER, ".filter(([name]) => name.startsWith('utm_'))", '', 'страница брони говорит статус, но не номер брони'),
+  M(SENDER, "for (const name of ['$current_url', '$referrer']) {", "for (const name of ['$current_url']) {", 'страница брони говорит статус, но не номер брони'),
+  M(SENDER, 'name in OURS || THEIRS.has(name)', 'true', 'открытая страница посчитана'),
+  M(SENDER, 'at && { timestamp: at }', '{ timestamp: at ?? new Date() }', 'прочитанный раздел посчитан'),
+  M(STATISTICS, 'window.location.hostname === posthog.countedOn && ', '', 'вне ritis.dev никто не считается'),
+  M(STATISTICS, ' && !this.refused;', ';', 'отказ на странице конфиденциальности'),
+  M(STATISTICS, "if (refused) localStorage.setItem(REFUSED, 'off');", 'if (refused) return;', 'отказ на странице конфиденциальности'),
+  M(STATISTICS, 'globalPrivacyControl === true || ', '', 'браузер просит не отслеживать (Global Privacy Control)'),
+  M(STATISTICS, " || navigator.doNotTrack === '1'", '', 'браузер просит не отслеживать (Do Not Track)'),
+  M(READING, 'Math.min(now, this.stirred + IDLE_MS)', 'now', 'прочитанный раздел посчитан'),
+  M(VISIT, "if (link.protocol === 'mailto:')", 'if (true)', 'уход по ссылке посчитан'),
+  M(DIALOG, "import { tell } from '../scripts/happened';", "import { statistics } from '../scripts/statistics'; const tell = statistics.tell;", 'блокировщик не пустил статистику'),
+  M(TRAIL, 'this.lastField = field;', '', 'брошенная анкета'),
+  M(DIALOG, 'if (booking.checkout_url) trail.paying(request.format, request.currency);', '', 'сбой и уход на оплату посчитаны'),
   // The legal pages.
   M('src/components/Footer.astro', "<a href={localized(locale, '/refund/')}>{t.refund}</a>", '<a href="#">{t.refund}</a>', 'юридические страницы [ru] ссылка «Возврат» в подвале'),
   M(RU_OFFER, '<RefundTerms />', '<ol class="refund"><li>Иначе.</li></ol>', 'юридические страницы [ru] условия возврата в оферте и на своей странице'),
@@ -179,7 +201,7 @@ const MUTATIONS = [
   M('src/styles/tokens.css', '--measure:33em', '--measure:60em', 'на ширине 1440 строка не длиннее'),
   M(BASE, '<html lang={locale}>', '<html lang="ru">', 'страницы [en] /en/: объявляет свой язык'),
   M(BASE, "window.ritisEarlyBooking = trigger.getAttribute('data-book') || 'start';", '', 'кнопка брони, нажатая до загрузки скриптов'),
-  M(DIALOG, 'if (window.ritisEarlyBooking) openFor(window.ritisEarlyBooking);', '', 'кнопка брони, нажатая до загрузки скриптов'),
+  M(DIALOG, "if (window.ritisEarlyBooking) openFor(window.ritisEarlyBooking, 'page');", '', 'кнопка брони, нажатая до загрузки скриптов'),
   M(BASE, 'hreflang={l} href={alternate(l)}', 'hreflang={l} href={alternate(DEFAULT_LOCALE)}', 'каждая страница называет поисковикам себя'),
   M(CLIENT_TEXT, 'return isLocale(lang) ? lang : DEFAULT_LOCALE;', 'return DEFAULT_LOCALE;', 'бронь на английском окно говорит'),
   M(DIALOG, "booking.checkout_url ?? `${localized(locale, '/booking/')}?id=", 'booking.checkout_url ?? `/booking/?id=', 'бронь на английском без открытой оплаты'),

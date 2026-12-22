@@ -3,7 +3,7 @@ import { pageContent } from '../i18n/content';
 
 const t = pageContent(Astro.url).models;
 ---
-<section class="band" id="models">
+<section class="band" id="models" data-part="models">
   <div class="page">
     <h2 set:html={t.titleHtml}></h2>
     <div class="idea">{t.subs.map((sub) => <p>{sub}</p>)}</div>

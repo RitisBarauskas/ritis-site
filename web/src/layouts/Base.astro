@@ -74,7 +74,16 @@ const alternate = (l: Locale) => new URL(localized(l, path), Astro.site).href;
 <Footer />
 <BookingDialog />
 
-<div class="mbar"><a href="#book" class="btn btn-primary" data-book="start">{t.nav.cta}</a></div>
+<div class="mbar" data-part="bar"><a href="#book" class="btn btn-primary" data-book="start">{t.nav.cta}</a></div>
+<script>
+  import { hear, tell } from '../scripts/happened';
+  import { statistics } from '../scripts/statistics';
+  import { follow } from '../scripts/visit';
+
+  hear(statistics.tell);
+  follow(tell);
+  void statistics.start();
+</script>
 </body>
 </html>
 

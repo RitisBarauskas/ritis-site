@@ -3,7 +3,7 @@ import { pageContent } from '../i18n/content';
 
 const t = pageContent(Astro.url).ask;
 ---
-<section class="block" id="ask">
+<section class="block" id="ask" data-part="ask">
   <div class="page">
     <div class="open">
       <h2 set:html={t.titleHtml}></h2>

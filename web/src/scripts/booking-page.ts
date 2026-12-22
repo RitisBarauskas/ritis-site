@@ -49,6 +49,7 @@ export class BookingStatusPage {
    * never the last one.
    */
   private awaitedTransfer: BookingView | null = null;
+  private toldOf: BookingView['status'] | null = null;
   /** Reads started, and the latest one whose answer is on screen: an older answer loses. */
   private reads = 0;
   private answered = 0;
@@ -70,6 +71,8 @@ export class BookingStatusPage {
     private readonly moment: (iso: string) => string,
     /** The time by the API's clock, not the device's: the deadline is the API's. */
     private readonly now: () => number,
+    /** Told where the booking stands, each time that is news. */
+    private readonly onStatus: (status: BookingView['status']) => void,
   ) {}
 
   async start(params: URLSearchParams): Promise<void> {
@@ -128,6 +131,7 @@ export class BookingStatusPage {
   }
 
   private showBooking(booking: BookingView): void {
+    if (booking.status !== this.toldOf) this.onStatus((this.toldOf = booking.status));
     this.awaitedTransfer = awaitingTransfer(booking) ? booking : null;
     if (awaitingTransfer(booking)) {
       const open = transferTimeLeft(booking, this.now()) > 0;

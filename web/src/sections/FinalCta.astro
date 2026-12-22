@@ -4,7 +4,7 @@ import { links } from '../site.config';
 
 const t = pageContent(Astro.url).final;
 ---
-<section class="band last">
+<section class="band last" data-part="final">
   <div class="page">
     <h2>{t.title}</h2>
     <p set:html={t.textHtml}></p>

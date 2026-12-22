@@ -7,7 +7,7 @@ const locale = localeOfUrl(Astro.url);
 const { footer: t, nav } = contentIn(locale);
 const home = localized(locale, '/');
 ---
-<footer>
+<footer data-part="footer">
   <div class="wrap foot">
     <nav aria-label={nav.label}>
       <a href={`${home}#about`}>{nav.about}</a>

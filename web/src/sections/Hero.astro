@@ -12,7 +12,7 @@ const wides = await cut(wide, [1280, 1600, 2000, 2600, 3200], 'max(100vw, 1660px
 const portraits = await cut(portrait, [640, 960, 1280, 1600, 2200], '120vw');
 const fallback = await getImage({ src: portrait, format: 'jpg', width: 1280 });
 ---
-<section class="hero">
+<section class="hero" data-part="hero">
   <figure>
     <picture>
       {wides.map((image) => <source media="(min-width: 1001px)" type={`image/${image.options.format}`} srcset={image.srcSet.attribute} sizes={image.attributes.sizes} />)}

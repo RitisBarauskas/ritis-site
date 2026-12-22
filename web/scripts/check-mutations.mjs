@@ -208,6 +208,13 @@ const MUTATIONS = [
   M(ICON, '.flatten({ background: MUSTARD })', '', 'значок для iPhone'),
   // Hosting: the pages' «no-cache» stays off the API, whose own header is «no-store».
   M('../firebase.json', '"regex": "^/(?:[^a.][^.]*|a(?:[^p.][^.]*)?|ap(?:[^i.][^.]*)?|api(?:[^/.][^.]*)?)?$",', '"regex": "^[^.]*$",', 'правило «no-cache» для страниц'),
+  // Search engines: a booking's page is not for them, and each page tells its other languages.
+  M('src/pages/[...locale]/booking/index.astro', ' unlisted>', '>', 'в карте сайта все страницы'),
+  M('src/pages/sitemap.xml.ts', "'/details/'", '', 'в карте сайта все страницы'),
+  M(BASE, '<link rel="canonical" href={alternate(locale)}>', '<link rel="canonical" href={alternate(DEFAULT_LOCALE)}>', 'каждая страница называет свой адрес'),
+  M(BASE, 'hreflang={l} href={alternate(l)}>)}', 'hreflang={l} href={alternate(locale)}>)}', 'каждая страница называет свой адрес'),
+  M('../firebase.json', '{ "key": "X-Content-Type-Options", "value": "nosniff" },', '{ "key": "X-Robots-Tag", "value": "noindex" },', 'поисковикам закрыт только API'),
+  M('public/robots.txt', 'Disallow: /api/', 'Disallow: /', 'поисковикам закрыт только API'),
   // Proves the broken-script path: this one must not count as caught.
   M(DIALOG, "byId('book-fields', HTMLFieldSetElement)", "byId('no-such-id', HTMLFieldSetElement)", 'анкета уходит в API', 'BROKEN (script)'),
 ];

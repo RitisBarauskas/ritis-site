@@ -5,7 +5,7 @@
 # out in a FROM line, the only place Dependabot reads one, and the two Python ones move together.
 FROM ghcr.io/astral-sh/uv:0.11.7@sha256:240fb85ab0f263ef12f492d8476aa3a2e4e1e333f7d67fbdd923d00a506a516a AS uv
 
-FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 AS build
+FROM python:3.15-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e AS build
 COPY --from=uv /uv /bin/uv
 WORKDIR /app
 # The interpreter of the image, bytecode compiled at build time, the package copied in whole.
@@ -16,7 +16,7 @@ COPY api/src ./src
 COPY api/README.md ./
 RUN uv sync --locked --no-dev --no-editable
 
-FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
+FROM python:3.15-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e
 RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin api
 COPY --from=build /app/.venv /app/.venv
 COPY shared/catalog.json /app/shared/catalog.json
